@@ -1,0 +1,1073 @@
+using System.Diagnostics;
+using Microsoft.UI;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
+using MoreCard.Core.Media;
+using MoreCard.Core.Pets;
+using Windows.Media.Core;
+using Windows.Media.Playback;
+using Windows.UI;
+
+namespace MoreCard.Ui;
+
+/// <summary>
+/// Lifecycle shared by the compact (small) and expanded (big) card faces.
+/// Compact faces activate the host's native zoom overlay; expanded faces own their controls.
+/// No tool window is launched by any card click.
+/// </summary>
+internal abstract class WidgetFace : Grid
+{
+    protected string DataDir { get; }
+    protected bool ExpandedMode { get; }
+    protected DispatcherTimer WidgetTimer { get; } = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly Func<Task> _activate;
+    private readonly Stopwatch _clock = new();
+    private bool _active;
+    private bool _disposed;
+    private bool _refreshing;
+    private bool _activating;
+    private DateTimeOffset _lastRefresh = DateTimeOffset.MinValue;
+
+    protected bool IsDisposed => _disposed;
+    protected bool IsActive => _active;
+
+    protected WidgetFace(string dataDirectory, Func<Task> activate, bool expandedMode = false)
+    {
+        DataDir = dataDirectory;
+        _activate = activate;
+        ExpandedMode = expandedMode;
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        VerticalAlignment = VerticalAlignment.Stretch;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+        Tapped += OnRootTapped;
+        WidgetTimer.Tick += OnTimerTick;
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_disposed) return;
+        _active = true;
+        if (!_clock.IsRunning) _clock.Start();
+        WidgetTimer.Start();
+        OnActivated();
+        _lastRefresh = DateTimeOffset.UtcNow;
+        await RefreshAsync(firstLoad: true);
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _active = false;
+        WidgetTimer.Stop();
+        _clock.Stop();
+        OnDeactivated();
+        if (ExpandedMode) Dispose();
+    }
+
+    private void OnTimerTick(object? sender, object e)
+    {
+        if (_disposed || !_active) return;
+        var now = DateTimeOffset.UtcNow;
+        if (!_refreshing && now - _lastRefresh >= TimeSpan.FromSeconds(2))
+        {
+            _lastRefresh = now;
+            _ = RefreshAsync(firstLoad: false);
+        }
+        OnWidgetTick(now, _clock.Elapsed.TotalSeconds);
+    }
+
+    private async Task RefreshAsync(bool firstLoad)
+    {
+        if (_disposed || _refreshing) return;
+        _refreshing = true;
+        try { await RefreshDataAsync(firstLoad); }
+        catch { /* next poll retries; a widget must never crash the host UI */ }
+        finally
+        {
+            _refreshing = false;
+            _lastRefresh = DateTimeOffset.UtcNow;
+        }
+    }
+
+    private async void OnRootTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (ExpandedMode) return;
+        // Buttons in a future compact face keep their own interaction.
+        for (var node = e.OriginalSource as DependencyObject; node is not null && node != this; node = VisualTreeHelper.GetParent(node))
+            if (node is ButtonBase) return;
+        e.Handled = true;
+        await ActivateAsync();
+    }
+
+    private async Task ActivateAsync()
+    {
+        if (_activating || _disposed) return;
+        _activating = true;
+        try { await _activate(); }
+        catch { /* host expansion can be refused while another card is open */ }
+        finally { _activating = false; }
+    }
+
+    protected abstract Task RefreshDataAsync(bool firstLoad);
+    protected virtual void OnWidgetTick(DateTimeOffset now, double seconds) { }
+    protected virtual void OnActivated() { }
+    protected virtual void OnDeactivated() { }
+    protected virtual void DisposeCore() { }
+
+    protected static long FileStamp(string path)
+    {
+        try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0; }
+        catch { return 0; }
+    }
+
+    protected static TextBlock EmptyText(string message) => new()
+    {
+        Text = message, FontSize = 12, Foreground = UiKit.SecondaryText,
+        TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, LineHeight = 18,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(14, 4, 14, 4)
+    };
+
+    protected static TextBlock EmptyGlyph(string glyph) => new()
+    {
+        Text = glyph, FontSize = 36, TextAlignment = TextAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        Foreground = UiKit.TertiaryText
+    };
+
+    protected static BitmapImage? TryBitmap(string path)
+    {
+        try { return new BitmapImage { UriSource = new Uri(Path.GetFullPath(path)) }; }
+        catch { return null; }
+    }
+
+    protected static Border RoundedFrame(FrameworkElement child, double corner = 11)
+    {
+        var clip = new RectangleGeometry();
+        var frame = new Border
+        {
+            CornerRadius = new CornerRadius(corner),
+            Background = UiKit.SubtleBackground,
+            Child = child,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Clip = clip
+        };
+        frame.SizeChanged += (_, e) => clip.Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
+        return frame;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        WidgetTimer.Stop();
+        WidgetTimer.Tick -= OnTimerTick;
+        Loaded -= OnLoaded;
+        Unloaded -= OnUnloaded;
+        Tapped -= OnRootTapped;
+        DisposeCore();
+    }
+}
+
+/// <summary>
+/// Small and big picture faces. Content is full-bleed; all imported images/GIFs rotate in
+/// order. Slide changes use WinUI 3 native Storyboard animations: both cards translate,
+/// scale, rotate and fade with non-linear CubicEase curves.
+/// </summary>
+internal sealed class ImageWidgetView : WidgetFace
+{
+    private const double SlideSeconds = 4.5;
+    private static readonly TimeSpan TransferDuration = TimeSpan.FromMilliseconds(640);
+
+    private readonly Grid _grid = new() { Background = new SolidColorBrush(Colors.Transparent) };
+    private readonly List<MediaCard> _slides = [];
+    private MediaLibraryStore? _store;
+    private Image? _frontImage;
+    private Storyboard? _storyboard;
+    private bool _transitioning;
+    private int _transitionVersion;
+    private DateTimeOffset _nextSwitch;
+    private int _slideIndex;
+    private string? _signature;
+    private long _libraryStamp = -1;
+    private bool _builtOnce;
+
+    public ImageWidgetView(string dataDirectory, Func<Task> activate, bool expanded = false)
+        : base(dataDirectory, activate, expanded)
+    {
+        UiKit.SetAutomationId(this, expanded ? "ImageCardBig" : "ImageCardWidget");
+        Children.Add(RoundedFrame(_grid, 20));
+    }
+
+    protected override async Task RefreshDataAsync(bool firstLoad)
+    {
+        var stamp = FileStamp(Path.Combine(DataDir, "library.json"));
+        if (!firstLoad && stamp == _libraryStamp) return;
+        var store = new MediaLibraryStore(DataDir);
+        var state = await store.LoadAsync();
+        if (IsDisposed) return;
+        _libraryStamp = stamp;
+        var images = state.Items.Where(i => i.Kind == MediaKind.Image).ToList();
+        var selected = images.FirstOrDefault(i => i.Id == state.SelectedImageId) ?? images.FirstOrDefault();
+        var ordered = new List<MediaCard>();
+        if (selected is not null)
+        {
+            ordered.Add(selected);
+            ordered.AddRange(images.Where(i => !string.Equals(i.Id, selected.Id, StringComparison.Ordinal)));
+        }
+        var signature = ordered.Count == 0
+            ? "empty"
+            : string.Join(";", ordered.Select(i => $"{i.Id}:{i.StoredFileName}:{i.IsAnimated}"));
+        if (_builtOnce && signature == _signature) return;
+        _builtOnce = true;
+        _signature = signature;
+        Rebuild(store, ordered);
+    }
+
+    private void Rebuild(MediaLibraryStore store, List<MediaCard> ordered)
+    {
+        CancelTransition();
+        _grid.Children.Clear();
+        _frontImage = null;
+        _store = store;
+        _slides.Clear();
+        _slides.AddRange(ordered);
+        _slideIndex = 0;
+        _nextSwitch = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(SlideSeconds);
+
+        if (_slides.Count == 0)
+        {
+            if (ExpandedMode)
+                _grid.Children.Add(EmptyText("还没有图片或 GIF\n关闭大卡后，在图片小卡上右键导入（可多选）。"));
+            else
+                _grid.Children.Add(EmptyGlyph("🖼"));
+            return;
+        }
+        try
+        {
+            var fallback = ExpandedMode
+                ? EmptyText("图片预览不可用，请在小卡上右键重新导入。")
+                : EmptyGlyph("🖼");
+            _grid.Children.Add(fallback);
+            var first = CreateImage(_slides[0], 1);
+            if (first is null) return;
+            UiKit.SetAutomationId(first, ExpandedMode ? "ImageCardBigImage" : "ImageCardPreview");
+            first.ImageOpened += (_, _) => fallback.Visibility = Visibility.Collapsed;
+            first.ImageFailed += (_, _) => first.Visibility = Visibility.Collapsed;
+            _grid.Children.Add(first);
+            _frontImage = first;
+        }
+        catch
+        {
+            _grid.Children.Clear();
+            _grid.Children.Add(EmptyGlyph("🖼"));
+        }
+    }
+
+    private Image? CreateImage(MediaCard card, double opacity)
+    {
+        if (_store is null) return null;
+        try
+        {
+            var image = new Image
+            {
+                Stretch = Stretch.UniformToFill,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                IsHitTestVisible = false,
+                Opacity = opacity,
+                RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5),
+                RenderTransform = new CompositeTransform(),
+                Source = TryBitmap(_store.GetMediaPath(card))
+            };
+            UiKit.SetAutomationName(image, "图片卡片：" + card.Title);
+            if (image.Source is null) return null;
+            return image;
+        }
+        catch { return null; }
+    }
+
+    protected override void OnWidgetTick(DateTimeOffset now, double seconds)
+    {
+        if (_slides.Count < 2 || _transitioning || _store is null || IsDisposed) return;
+        if (now < _nextSwitch) return;
+        _nextSwitch = now + TimeSpan.FromSeconds(SlideSeconds);
+        AdvanceSlide();
+    }
+
+    private void AdvanceSlide()
+    {
+        if (_slides.Count < 2 || _store is null || IsDisposed) return;
+        var nextIndex = (_slideIndex + 1) % _slides.Count;
+        var nextCard = _slides[nextIndex];
+        var incoming = CreateImage(nextCard, 0);
+        if (incoming is null) return;
+        var old = _frontImage;
+        _grid.Children.Add(incoming);
+
+        var version = ++_transitionVersion;
+        _transitioning = true;
+        var width = _grid.ActualWidth > 0 ? _grid.ActualWidth : 300;
+        var travel = Math.Max(96, width * 0.72);
+        var duration = TransferDuration;
+        var sb = new Storyboard();
+        var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
+        const string tx = "(UIElement.RenderTransform).(CompositeTransform.TranslateX)";
+        const string sx = "(UIElement.RenderTransform).(CompositeTransform.ScaleX)";
+        const string sy = "(UIElement.RenderTransform).(CompositeTransform.ScaleY)";
+        const string rot = "(UIElement.RenderTransform).(CompositeTransform.Rotation)";
+        const string op = "Opacity";
+
+        // Incoming card is dealt in from the right with EaseOut, while the old card is
+        // carried out to the left with EaseIn. Width/scale/rotation all change over the
+        // same 640 ms storyboard, giving a non-linear card-transfer motion.
+        AddAnimation(sb, incoming, tx, travel, 0, duration, easeOut);
+        AddAnimation(sb, incoming, sx, 0.84, 1, duration, easeOut);
+        AddAnimation(sb, incoming, sy, 0.84, 1, duration, easeOut);
+        AddAnimation(sb, incoming, rot, -6.0, 0, duration, easeOut);
+        AddAnimation(sb, incoming, op, 0, 1, duration, easeOut);
+        if (old is not null)
+        {
+            AddAnimation(sb, old, tx, 0, -travel * 0.92, duration, easeIn);
+            AddAnimation(sb, old, sx, 1, 0.82, duration, easeIn);
+            AddAnimation(sb, old, sy, 1, 0.82, duration, easeIn);
+            AddAnimation(sb, old, rot, 0, 5.5, duration, easeIn);
+            AddAnimation(sb, old, op, 1, 0, duration, easeIn);
+        }
+        sb.Completed += (_, _) =>
+        {
+            if (version != _transitionVersion) return;
+            incoming.Opacity = 1;
+            sb.Stop();
+            _storyboard = null;
+            if (old is not null) _grid.Children.Remove(old);
+            _frontImage = incoming;
+            _slideIndex = nextIndex;
+            _transitioning = false;
+            if (!IsDisposed)
+                UiKit.SetAutomationId(incoming, ExpandedMode ? "ImageCardBigImage" : "ImageCardPreview");
+        };
+        _storyboard = sb;
+        try { sb.Begin(); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine("[MoreCard] slide animation failed: " + ex);
+            _storyboard = null;
+            _transitioning = false;
+            _grid.Children.Remove(incoming);
+        }
+    }
+
+    private static void AddAnimation(Storyboard sb, DependencyObject target, string path,
+        double from, double to, TimeSpan duration, EasingFunctionBase easing)
+    {
+        var animation = new DoubleAnimation
+        {
+            From = from, To = to, Duration = new Duration(duration), EasingFunction = easing
+        };
+        Storyboard.SetTarget(animation, target);
+        Storyboard.SetTargetProperty(animation, path);
+        sb.Children.Add(animation);
+    }
+
+    private void CancelTransition()
+    {
+        _transitionVersion++;
+        _transitioning = false;
+        if (_storyboard is not null)
+        {
+            try { _storyboard.Stop(); } catch { /* view may be tearing down */ }
+            _storyboard = null;
+        }
+    }
+
+    protected override void DisposeCore()
+    {
+        CancelTransition();
+        _slides.Clear();
+        _frontImage = null;
+    }
+}
+
+/// <summary>Small and big video faces. Both fill the card; transport controls appear only in the big face.</summary>
+internal sealed class VideoWidgetView : WidgetFace
+{
+    private readonly Grid _grid = new() { Background = new SolidColorBrush(Colors.Transparent) };
+    private MediaPlayer? _player;
+    private MediaPlayerElement? _element;
+    private string? _failedCardId;
+    private string? _signature;
+    private long _libraryStamp = -1;
+    private bool _builtOnce;
+
+    public VideoWidgetView(string dataDirectory, Func<Task> activate, bool expanded = false)
+        : base(dataDirectory, activate, expanded)
+    {
+        UiKit.SetAutomationId(this, expanded ? "VideoCardBig" : "VideoCardWidget");
+        Children.Add(RoundedFrame(_grid, 20));
+    }
+
+    protected override async Task RefreshDataAsync(bool firstLoad)
+    {
+        var stamp = FileStamp(Path.Combine(DataDir, "library.json"));
+        if (!firstLoad && stamp == _libraryStamp) return;
+        var store = new MediaLibraryStore(DataDir);
+        var state = await store.LoadAsync();
+        if (IsDisposed) return;
+        _libraryStamp = stamp;
+        var selected = state.Items.FirstOrDefault(i => i.Kind == MediaKind.Video && i.Id == state.SelectedVideoId)
+                       ?? state.Items.FirstOrDefault(i => i.Kind == MediaKind.Video);
+        var signature = selected is null ? "empty" : $"{selected.Id}|{selected.Title}|{selected.StoredFileName}";
+        if (_builtOnce && signature == _signature) return;
+        _builtOnce = true;
+        _signature = signature;
+        Rebuild(store, selected);
+    }
+
+    private void Rebuild(MediaLibraryStore store, MediaCard? card)
+    {
+        ReleasePlayer();
+        _grid.Children.Clear();
+        if (card is null)
+        {
+            if (ExpandedMode)
+                _grid.Children.Add(EmptyText("还没有视频\n关闭大卡后，在视频小卡上右键导入。"));
+            else
+                _grid.Children.Add(EmptyGlyph("🎞"));
+            return;
+        }
+        if (_failedCardId == card.Id)
+        {
+            _grid.Children.Add(ExpandedMode
+                ? EmptyText("无法解码这段视频。请换用 H.264 / AAC 编码的 MP4。")
+                : EmptyGlyph("🎞"));
+            return;
+        }
+        try
+        {
+            var player = new MediaPlayer
+            {
+                AutoPlay = false,
+                IsLoopingEnabled = true,
+                IsMuted = !ExpandedMode,
+                Volume = ExpandedMode ? 0.5 : 0
+            };
+            player.MediaFailed += OnVideoFailed;
+            player.Source = MediaSource.CreateFromUri(new Uri(Path.GetFullPath(store.GetMediaPath(card))));
+            var element = new MediaPlayerElement
+            {
+                AreTransportControlsEnabled = ExpandedMode,
+                AutoPlay = false,
+                Stretch = Stretch.UniformToFill,
+                IsHitTestVisible = ExpandedMode,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            UiKit.SetAutomationId(element, ExpandedMode ? "VideoCardBigPlayer" : "VideoCardPlayer");
+            UiKit.SetAutomationName(element, "视频卡片：" + card.Title);
+            element.SetMediaPlayer(player);
+            _player = player;
+            _element = element;
+            _grid.Children.Add(element);
+            SyncPlayback();
+        }
+        catch
+        {
+            ReleasePlayer();
+            _grid.Children.Clear();
+            _grid.Children.Add(EmptyGlyph("🎞"));
+        }
+    }
+
+    private void SyncPlayback()
+    {
+        if (_player is null) return;
+        try
+        {
+            if (IsActive) _player.Play();
+            else _player.Pause();
+        }
+        catch { /* player can race a rebuild */ }
+    }
+
+    private void OnVideoFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
+    {
+        var failedId = _signature;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (IsDisposed || _player != sender) return;
+            var id = failedId?.Split('|').FirstOrDefault();
+            if (id is not null) _failedCardId = id;
+            ReleasePlayer();
+            _grid.Children.Clear();
+            _grid.Children.Add(ExpandedMode ? EmptyText("无法解码这段视频。请换用 H.264 / AAC 编码的 MP4。") : EmptyGlyph("🎞"));
+        });
+    }
+
+    protected override void OnActivated() => SyncPlayback();
+    protected override void OnDeactivated()
+    {
+        try { _player?.Pause(); } catch { /* best effort */ }
+    }
+
+    private void ReleasePlayer()
+    {
+        var player = _player;
+        var element = _element;
+        _player = null;
+        _element = null;
+        if (player is not null)
+        {
+            try
+            {
+                player.MediaFailed -= OnVideoFailed;
+                player.Pause();
+                player.Dispose();
+            }
+            catch { /* best effort */ }
+        }
+        if (element is not null)
+        {
+            try { element.SetMediaPlayer(null); } catch { /* best effort */ }
+        }
+    }
+
+    protected override void DisposeCore() => ReleasePlayer();
+}
+
+/// <summary>Small pet card: only the animated mosaic kitten; no text or controls until opened.</summary>
+internal sealed class PetWidgetView : WidgetFace
+{
+    private readonly PetSpeciesRegistry _registry = PetSpeciesRegistry.CreateDefault();
+    private readonly MosaicCatArt _catArt = new(126, 108)
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private PetEngine? _engine;
+    private long _petStamp = -1;
+
+    public PetWidgetView(string dataDirectory, Func<Task> activate) : base(dataDirectory, activate)
+    {
+        UiKit.SetAutomationId(this, "PetCardWidget");
+        UiKit.SetAutomationName(this, "马赛克小猫，点击打开并照顾它");
+        var host = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
+        host.Background = UiKit.Gradient(
+            (0, Color.FromArgb(255, 0x24, 0x1F, 0x42)),
+            (0.5, Color.FromArgb(255, 0x4B, 0x32, 0x62)),
+            (1, Color.FromArgb(255, 0x8B, 0x50, 0x69)));
+        host.Children.Add(_catArt);
+        Children.Add(RoundedFrame(host, 20));
+    }
+
+    protected override async Task RefreshDataAsync(bool firstLoad)
+    {
+        var stamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        if (!firstLoad && stamp == _petStamp) return;
+        var now = DateTimeOffset.UtcNow;
+        var loaded = await new PetSaveStore(DataDir).LoadAsync(_registry, now);
+        if (IsDisposed) return;
+        _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        if (loaded.State is not null && _registry.TryGet(loaded.State.SpeciesId, out var species))
+        {
+            var engine = new PetEngine(species, loaded.State);
+            engine.Advance(now);
+            _engine = engine;
+        }
+        else if (_engine is null)
+        {
+            _engine = PetEngine.Start(_registry.All[0], now);
+        }
+    }
+
+    protected override void OnWidgetTick(DateTimeOffset now, double seconds)
+    {
+        if (_engine is not null) _engine.Advance(now);
+        var phase = seconds % 4.4;
+        _catArt.SetEyesClosed(phase > 4.08 && phase < 4.2);
+        var idle = Math.Sin(seconds * 2.3);
+        _catArt.SetPose(1 + 0.007 * idle, 1 - 0.01 * idle, 0, 1.5 * idle, 0);
+    }
+}
+
+/// <summary>Big pet card shown inside the host's existing expanded overlay: stats and full care controls.</summary>
+internal sealed class PetBigWidgetView : WidgetFace
+{
+    private readonly PetSpeciesRegistry _registry = PetSpeciesRegistry.CreateDefault();
+    private readonly MosaicCatArt _catArt = new(240, 218)
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly TextBlock _nameText;
+    private readonly TextBlock _conditionText;
+    private readonly TextBlock _messageText;
+    private readonly TextBlock _xpText;
+    private readonly ProgressBar _xpBar;
+    private readonly ProgressBar _healthBar;
+    private readonly ProgressBar _satietyBar;
+    private readonly ProgressBar _moodBar;
+    private readonly TextBlock _healthValue;
+    private readonly TextBlock _satietyValue;
+    private readonly TextBlock _moodValue;
+    private readonly TextBlock _coinText;
+    private readonly Button _buySnackButton;
+    private readonly TextBlock _buySnackText;
+    private readonly StackPanel _fxPanel;
+    private readonly TextBlock _fxEmoji;
+    private readonly TextBlock _fxDelta;
+    private readonly CompositeTransform _fxTransform = new();
+    private double _fxStart = -10;
+    private bool _fxActive;
+    private IPetSpecies? _species;
+    private PetEngine? _engine;
+    private long _petStamp = -1;
+    private string _mode = "idle";
+    private double _modeUntil;
+    private double _clockNow;
+    private DateTimeOffset _messageHoldUntil;
+
+    public PetBigWidgetView(string dataDirectory, Func<Task> activate) : base(dataDirectory, activate, expandedMode: true)
+    {
+        UiKit.SetAutomationId(this, "PetCardBig");
+        _species = _registry.All.FirstOrDefault();
+
+        _fxEmoji = new TextBlock
+        {
+            Text = "", FontSize = 38, HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center
+        };
+        _fxDelta = new TextBlock
+        {
+            Text = "", FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Colors.White), HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center
+        };
+        _fxPanel = new StackPanel
+        {
+            Spacing = 0, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 4, 0, 0), Opacity = 0, IsHitTestVisible = false, RenderTransform = _fxTransform
+        };
+        _fxPanel.Children.Add(_fxEmoji);
+        _fxPanel.Children.Add(_fxDelta);
+        var stageGrid = new Grid();
+        stageGrid.Children.Add(_catArt);
+        stageGrid.Children.Add(_fxPanel);
+        var stage = new Border
+        {
+            CornerRadius = new CornerRadius(20),
+            Padding = new Thickness(10),
+            Background = UiKit.Gradient(
+                (0, Color.FromArgb(255, 0x24, 0x1F, 0x42)),
+                (0.5, Color.FromArgb(255, 0x4B, 0x32, 0x62)),
+                (1, Color.FromArgb(255, 0x8B, 0x50, 0x69))),
+            Child = stageGrid
+        };
+
+        _nameText = new TextBlock
+        {
+            Text = "马赛克", FontSize = 21, FontWeight = FontWeights.SemiBold,
+            Foreground = UiKit.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+        };
+        _conditionText = new TextBlock
+        {
+            Text = "Lv.1 · 状态超好", FontSize = 12, FontWeight = FontWeights.SemiBold,
+            Foreground = UiKit.AccentText, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        _coinText = new TextBlock
+        {
+            Text = "🪙 40", FontSize = 12, FontWeight = FontWeights.SemiBold,
+            Foreground = UiKit.Solid(0xD58B1C), VerticalAlignment = VerticalAlignment.Center
+        };
+        _messageText = new TextBlock
+        {
+            Text = "正在唤醒小猫…", FontSize = 12, LineHeight = 17, MaxLines = 2,
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap,
+            Foreground = UiKit.SecondaryText, VerticalAlignment = VerticalAlignment.Center
+        };
+        UiKit.SetAutomationId(_messageText, "PetBigMessage");
+
+        var header = new Grid { ColumnSpacing = 8 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(_nameText);
+        var headerRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
+        headerRight.Children.Add(_coinText);
+        headerRight.Children.Add(_conditionText);
+        Grid.SetColumn(headerRight, 1);
+        header.Children.Add(headerRight);
+
+        var stats = new StackPanel { Spacing = 5 };
+        stats.Children.Add(BuildBigStat("生命", Color.FromArgb(255, 0xFF, 0x7A, 0x8E), out _healthBar, out _healthValue));
+        stats.Children.Add(BuildBigStat("饱食度", Color.FromArgb(255, 0xFF, 0xC6, 0x6D), out _satietyBar, out _satietyValue));
+        stats.Children.Add(BuildBigStat("心情", Color.FromArgb(255, 0x7A, 0xD9, 0xC8), out _moodBar, out _moodValue));
+
+        _xpBar = new ProgressBar
+        {
+            Minimum = 0, Maximum = 50, Value = 0, Height = 6,
+            Foreground = UiKit.Solid(0xFFD48A), Background = UiKit.Solid(0xFFD48A, 40),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        _xpText = new TextBlock { Text = "成长经验", FontSize = 11, Foreground = UiKit.SecondaryText };
+        var xpStack = new StackPanel { Spacing = 4 };
+        xpStack.Children.Add(_xpText);
+        xpStack.Children.Add(_xpBar);
+
+        var actions = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        if (_species is not null)
+        {
+            var list = _species.Actions;
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (i % 3 == 0) actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var action = list[i];
+                var button = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    Padding = new Thickness(6, 4, 6, 4),
+                    MinHeight = 33,
+                    CornerRadius = new CornerRadius(11),
+                    BorderThickness = new Thickness(1),
+                    Background = UiKit.CardBackground,
+                    BorderBrush = UiKit.CardStroke,
+                    Content = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 4,
+                        Children =
+                        {
+                            new TextBlock { Text = action.Icon, FontSize = 14, VerticalAlignment = VerticalAlignment.Center },
+                            new TextBlock
+                            {
+                                Text = action.Label, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+                                Foreground = UiKit.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+                            }
+                        }
+                    }
+                };
+                UiKit.SetAutomationId(button, "PetBigAction_" + action.Id);
+                UiKit.SetAutomationName(button, $"{action.Label}：{action.Hint}");
+                ToolTipService.SetToolTip(button, action.Hint);
+                button.Click += async (_, _) => await PerformAsync(action);
+                Grid.SetRow(button, i / 3);
+                Grid.SetColumn(button, i % 3);
+                actions.Children.Add(button);
+            }
+        }
+
+        _buySnackText = new TextBlock
+        {
+            Text = "🛒 小鱼干 ×2 · 5🪙 补货", FontSize = 11, FontWeight = FontWeights.SemiBold,
+            Foreground = UiKit.PrimaryText, HorizontalAlignment = HorizontalAlignment.Center
+        };
+        _buySnackButton = new Button
+        {
+            Content = _buySnackText, HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(8, 3, 8, 3),
+            MinHeight = 27, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
+            Background = UiKit.CardBackground, BorderBrush = UiKit.CardStroke
+        };
+        UiKit.SetAutomationId(_buySnackButton, "PetBigBuySnack");
+        UiKit.SetAutomationName(_buySnackButton, "花金币补货一条小鱼干");
+        _buySnackButton.Click += async (_, _) => await BuySnackAsync();
+
+        var right = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        right.Children.Add(header);
+        right.Children.Add(_messageText);
+        right.Children.Add(stats);
+        right.Children.Add(xpStack);
+        right.Children.Add(actions);
+        right.Children.Add(_buySnackButton);
+
+        var layout = new Grid { ColumnSpacing = 16, Padding = new Thickness(16, 12, 16, 12) };
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        layout.Children.Add(stage);
+        Grid.SetColumn(right, 1);
+        layout.Children.Add(right);
+        Children.Add(layout);
+    }
+
+    private static FrameworkElement BuildBigStat(string label, Color color, out ProgressBar bar, out TextBlock value)
+    {
+        bar = new ProgressBar
+        {
+            Minimum = 0, Maximum = 100, Value = 0, Height = 8,
+            Foreground = new SolidColorBrush(color),
+            Background = new SolidColorBrush(Color.FromArgb(42, color.R, color.G, color.B)),
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center
+        };
+        value = new TextBlock
+        {
+            Text = "—", FontSize = 17, FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(color), HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center, MinWidth = 32, TextAlignment = TextAlignment.Right
+        };
+        var grid = new Grid { ColumnSpacing = 9, Height = 24 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(new TextBlock
+        {
+            Text = label, FontSize = 12, FontWeight = FontWeights.SemiBold,
+            Foreground = UiKit.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+        });
+        Grid.SetColumn(bar, 1);
+        grid.Children.Add(bar);
+        Grid.SetColumn(value, 2);
+        grid.Children.Add(value);
+        return grid;
+    }
+
+    protected override async Task RefreshDataAsync(bool firstLoad)
+    {
+        var stamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        if (!firstLoad && stamp == _petStamp) return;
+        var now = DateTimeOffset.UtcNow;
+        var loaded = await new PetSaveStore(DataDir).LoadAsync(_registry, now);
+        if (IsDisposed) return;
+        _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        if (loaded.State is not null && _registry.TryGet(loaded.State.SpeciesId, out var species))
+        {
+            var engine = new PetEngine(species, loaded.State);
+            engine.Advance(now);
+            _engine = engine;
+            _species = species;
+        }
+        else if (_engine is null && _species is not null)
+        {
+            _engine = PetEngine.Start(_species, now);
+        }
+        _messageHoldUntil = default;
+        UpdateUi(now, showDefaultMessage: true);
+    }
+
+    private void UpdateUi(DateTimeOffset now, bool showDefaultMessage)
+    {
+        if (_engine is null || _species is null) return;
+        var state = _engine.State;
+        _nameText.Text = state.Name;
+        _conditionText.Text = $"Lv.{_engine.Level} · {_species.GetCondition(state).Label()}";
+        _healthBar.Value = state.Health;
+        _satietyBar.Value = state.Satiety;
+        _moodBar.Value = state.Mood;
+        _healthValue.Text = UiKit.RoundStat(state.Health).ToString("0");
+        _satietyValue.Text = UiKit.RoundStat(state.Satiety).ToString("0");
+        _moodValue.Text = UiKit.RoundStat(state.Mood).ToString("0");
+        _xpBar.Maximum = _engine.ExperiencePerLevel;
+        _xpBar.Value = _engine.ExperienceInLevel;
+        _xpText.Text = $"成长经验 · {_engine.ExperienceInLevel} / {_engine.ExperiencePerLevel} XP";
+        _coinText.Text = $"🪙 {state.Coins}";
+        _buySnackText.Text = $"🛒 小鱼干 ×{state.SnackCount} · {_species.Rules.SnackPrice}🪙 补货";
+        if (showDefaultMessage || now >= _messageHoldUntil)
+        {
+            _messageText.Foreground = UiKit.SecondaryText;
+            _messageText.Text = _species.GetStatusMessage(state);
+        }
+    }
+
+    private async Task PerformAsync(PetActionDefinition action)
+    {
+        if (_engine is null || _species is null || IsDisposed) return;
+        var now = DateTimeOffset.UtcNow;
+        var outcome = _engine.Perform(action.Id, now);
+        UpdateUi(now, showDefaultMessage: false);
+        if (outcome.Applied)
+        {
+            StartAnimation(action.Id);
+            ShowFx(action, outcome);
+            _messageText.Foreground = UiKit.PrimaryText;
+            _messageText.Text = outcome.LeveledUp
+                ? $"{outcome.Message} 升到 Lv.{outcome.NewLevel}「{_species.GetLevelTitle(outcome.NewLevel)}」啦！"
+                : outcome.Message;
+            _messageHoldUntil = now.AddSeconds(outcome.LeveledUp ? 6 : 5);
+            try
+            {
+                await new PetSaveStore(DataDir).SaveAsync(outcome.State, CancellationToken.None);
+                _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+            }
+            catch
+            {
+                _messageText.Text = "状态暂时没保存成功，请稍后再试一次。";
+                _messageHoldUntil = now.AddSeconds(5);
+            }
+        }
+        else
+        {
+            StartRefusal();
+            _messageText.Foreground = UiKit.PrimaryText;
+            _messageText.Text = outcome.Message;
+            _messageHoldUntil = now.AddSeconds(4.5);
+        }
+    }
+
+    private async Task BuySnackAsync()
+    {
+        if (_engine is null || _species is null || IsDisposed) return;
+        var now = DateTimeOffset.UtcNow;
+        var outcome = _engine.BuySnack(now);
+        UpdateUi(now, showDefaultMessage: false);
+        _messageText.Foreground = UiKit.PrimaryText;
+        _messageText.Text = outcome.Message;
+        _messageHoldUntil = now.AddSeconds(4);
+        if (!outcome.Applied)
+        {
+            StartRefusal();
+            return;
+        }
+        StartAnimation("buy");
+        _fxEmoji.Text = "🛒";
+        _fxDelta.Text = "小鱼干 +1";
+        _fxStart = _clockNow;
+        _fxActive = true;
+        try
+        {
+            await new PetSaveStore(DataDir).SaveAsync(outcome.State, CancellationToken.None);
+            _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        }
+        catch
+        {
+            _messageText.Text = "状态暂时没保存成功，请稍后再试一次。";
+            _messageHoldUntil = now.AddSeconds(5);
+        }
+    }
+
+    private void ShowFx(PetActionDefinition action, PetActionOutcome outcome)
+    {
+        var d = outcome.AppliedDelta;
+        string emoji = "✨", delta = "";
+        switch (action.Id)
+        {
+            case "feed":
+                emoji = "🐟"; delta = $"+{d.Satiety} 饱食";
+                break;
+            case "play":
+                emoji = "🧶"; delta = $"+{d.Mood} 心情";
+                break;
+            case "pet":
+                emoji = "💛"; delta = $"+{d.Mood} 心情";
+                break;
+            case "nap":
+                emoji = "💤"; delta = $"+{d.Health} 生命";
+                break;
+            case "work":
+                emoji = "🪙"; delta = $"+{action.CoinDelta} 金币";
+                break;
+        }
+        if (outcome.LeveledUp) delta += $"  ·  Lv.{outcome.NewLevel}";
+        _fxEmoji.Text = emoji;
+        _fxDelta.Text = delta;
+        _fxStart = _clockNow;
+        _fxActive = true;
+    }
+
+    private void StartRefusal()
+    {
+        _mode = "nope";
+        _modeUntil = _clockNow + 0.5;
+    }
+
+    private void StartAnimation(string actionId)
+    {
+        _mode = actionId.ToLowerInvariant() switch
+        {
+            "feed" => "eat",
+            "play" => "play",
+            "pet" => "pet",
+            "nap" => "nap",
+            "work" => "work",
+            "buy" => "happy",
+            _ => "happy"
+        };
+        _modeUntil = _clockNow + (_mode switch { "nap" => 4.2, "play" => 3.2, "pet" => 2.4, _ => 2.6 });
+    }
+
+    protected override void OnWidgetTick(DateTimeOffset now, double seconds)
+    {
+        _clockNow = seconds;
+        if (_engine is null || _species is null) return;
+        _engine.Advance(now);
+        if (_mode != "idle" && seconds >= _modeUntil) _mode = "idle";
+        UpdateUi(now, showDefaultMessage: false);
+
+        var closed = _mode is not ("idle" or "nope");
+        if (_mode == "idle")
+        {
+            var phase = seconds % 4.4;
+            closed = phase > 4.08 && phase < 4.2;
+        }
+        _catArt.SetEyesClosed(closed);
+        double sx = 1, sy = 1, tx = 0, ty = 0, rot = 0;
+        switch (_mode)
+        {
+            case "eat":
+                var chew = Math.Abs(Math.Sin(seconds * 14));
+                ty = -3 * chew; sy = 1 - 0.015 * chew; sx = 1 + 0.008 * chew;
+                break;
+            case "work":
+                rot = 12 * Math.Sin(seconds * 9);
+                ty = -Math.Abs(Math.Sin(seconds * 8)) * 10;
+                break;
+            case "nope":
+                tx = Math.Sin(seconds * 55) * 5;
+                rot = Math.Sin(seconds * 55) * 2;
+                break;
+            case "happy":
+                var happy = Math.Abs(Math.Sin(seconds * 6.2));
+                ty = -10 * happy; sy = 1 + 0.015 * happy; rot = 2.2 * Math.Sin(seconds * 3.1);
+                break;
+            case "play":
+                var jump = Math.Abs(Math.Sin(seconds * 6.6));
+                ty = -16 * jump; sx = 1 - 0.012 * jump; sy = 1 + 0.02 * jump; rot = 4.0 * Math.Sin(seconds * 3.3);
+                break;
+            case "pet":
+                var squish = Math.Sin(seconds * 3.4) * 0.5 + 0.5;
+                sx = 1 + 0.028 * squish; sy = 1 - 0.022 * squish;
+                break;
+            case "nap":
+                var breath = Math.Sin(seconds * 1.45);
+                sx = 1 + 0.008 * breath; sy = 1 + 0.025 * breath; ty = 4;
+                break;
+            default:
+                var idle = Math.Sin(seconds * 2.3);
+                sx = 1 + 0.006 * idle; sy = 1 - 0.009 * idle; ty = 1.8 * idle;
+                break;
+        }
+        _catArt.SetPose(sx, sy, tx, ty, rot);
+
+        if (_fxActive)
+        {
+            var age = seconds - _fxStart;
+            if (age < 0 || age > 1.6)
+            {
+                _fxActive = false;
+                _fxPanel.Opacity = 0;
+            }
+            else
+            {
+                var p = age / 1.6;
+                var eased = 1 - (1 - p) * (1 - p);
+                _fxPanel.Opacity = Math.Pow(1 - p, 1.35);
+                _fxTransform.TranslateY = -30 * eased;
+                var intro = Math.Min(1, age / 0.16);
+                var pop = 0.72 + 0.36 * (1 - Math.Pow(1 - intro, 3));
+                _fxTransform.ScaleX = pop;
+                _fxTransform.ScaleY = pop;
+            }
+        }
+    }
+}

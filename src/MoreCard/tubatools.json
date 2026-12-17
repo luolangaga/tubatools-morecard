@@ -1,0 +1,12 @@
+{
+  "apiVersion": 2,
+  "assembly": "plugin/Tubatools.MoreCard.dll",
+  "entryType": "MoreCard.MoreCardPlugin",
+  "name": "更多卡片",
+  "description": "三张桌面小组件：铺满卡片的图片/GIF、循环播放的视频，以及一只点开就能照顾的马赛克小猫。",
+  "author": "luolan",
+  "website": "https://github.com/luolangaga/tubatools",
+  "icon": "assets/icon.svg",
+  "fullTrust": true,
+  "permissions": []
+}

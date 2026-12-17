@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWinUI>true</UseWinUI>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <EnableDefaultPRIResourceItems>false</EnableDefaultPRIResourceItems>
+    <AssemblyName>Tubatools.MoreCard</AssemblyName>
+    <RootNamespace>MoreCard</RootNamespace>
+    <PackageId>Tubatools.MoreCard</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>luolan</Authors>
+    <RepositoryUrl>https://github.com/luolangaga/tubatools-morecard</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <Description>更多卡片：三张桌面小组件——铺满的图片/GIF、循环视频和点开可互动的马赛克小猫；不添加入口到内置工具。</Description>
+    <PackageTags>Tubatools;Cards;Gallery;Video;VirtualPet;小猫;电子宠物</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <IsPackable>true</IsPackable>
+    <NoWarn>$(NoWarn);NU1510;NU5100</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 公开 SDK 2.4.0 提供插件宿主契约；运行时由宿主提供同身份程序集，禁止把 SDK 打进包。 -->
+    <PackageReference Include="TubaWinUi3.PluginSdk" Version="2.4.0" PrivateAssets="all" ExcludeAssets="runtime" />
+    <!-- 仅编译引用 WinUI；开发版宿主 1.9.5 自带同版本运行时。 -->
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" ExcludeAssets="runtime;native" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Page Remove="assets\**\*" />
+    <Content Remove="assets\**\*" />
+    <PRIResource Remove="assets\**\*" />
+    <None Remove="assets\**\*" />
+    <None Include="tubatools.json" Pack="true" PackagePath="/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="icon.png" Pack="true" PackagePath="/" />
+    <None Include="assets\**\*" Pack="true" PackagePath="assets/" />
+    <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="plugin/" />
+    <None Include="$(OutputPath)$(AssemblyName).deps.json" Pack="true" PackagePath="plugin/" />
+  </ItemGroup>
+</Project>
