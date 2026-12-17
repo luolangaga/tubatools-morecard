@@ -1,3 +1,4 @@
+using TubaWinUi3.PluginSdk;
 using System.Diagnostics;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -21,53 +22,62 @@ namespace MoreCard.Ui;
 /// Compact faces activate the host's native zoom overlay; expanded faces own their controls.
 /// No tool window is launched by any card click.
 /// </summary>
-internal abstract class WidgetFace : Grid
+internal abstract class WidgetFace : Grid, IPluginWidgetView
 {
     protected string DataDir { get; }
     protected bool ExpandedMode { get; }
     protected DispatcherTimer WidgetTimer { get; } = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private readonly Func<Task> _activate;
     private readonly Stopwatch _clock = new();
     private bool _active;
     private bool _disposed;
     private bool _refreshing;
-    private bool _activating;
     private DateTimeOffset _lastRefresh = DateTimeOffset.MinValue;
 
     protected bool IsDisposed => _disposed;
     protected bool IsActive => _active;
+    internal bool IsRunning => _active;
 
-    protected WidgetFace(string dataDirectory, Func<Task> activate, bool expandedMode = false)
+    protected WidgetFace(string dataDirectory, bool expandedMode = false)
     {
         DataDir = dataDirectory;
-        _activate = activate;
         ExpandedMode = expandedMode;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        Tapped += OnRootTapped;
         WidgetTimer.Tick += OnTimerTick;
     }
 
-    private async void OnLoaded(object sender, RoutedEventArgs e)
+    private bool _requested;
+    object IPluginWidgetView.Content => this;
+    public Task PopulateMenuAsync(object menu) => this is ImageWidgetView or VideoWidgetView
+        ? new WidgetMenu(DataDir).PopulateAsync(this, (MenuFlyout)menu, this is ImageWidgetView ? "image" : "video")
+        : Task.CompletedTask;
+
+    private void OnLoaded(object sender, RoutedEventArgs e) => SetActive(_requested);
+    private void OnUnloaded(object sender, RoutedEventArgs e) => ApplyActivity(false);
+    public void SetActive(bool active)
     {
-        if (_disposed) return;
-        _active = true;
-        if (!_clock.IsRunning) _clock.Start();
+        _requested = active;
+        ApplyActivity(active && IsLoaded);
+    }
+
+    private void ApplyActivity(bool active)
+    {
+        if (_disposed || _active == active) return;
+        _active = active;
+        if (!active)
+        {
+            WidgetTimer.Stop();
+            _clock.Stop();
+            OnDeactivated();
+            return;
+        }
+        _clock.Start();
         WidgetTimer.Start();
         OnActivated();
         _lastRefresh = DateTimeOffset.UtcNow;
-        await RefreshAsync(firstLoad: true);
-    }
-
-    private void OnUnloaded(object sender, RoutedEventArgs e)
-    {
-        _active = false;
-        WidgetTimer.Stop();
-        _clock.Stop();
-        OnDeactivated();
-        if (ExpandedMode) Dispose();
+        _ = RefreshAsync(firstLoad: true);
     }
 
     private void OnTimerTick(object? sender, object e)
@@ -93,25 +103,6 @@ internal abstract class WidgetFace : Grid
             _refreshing = false;
             _lastRefresh = DateTimeOffset.UtcNow;
         }
-    }
-
-    private async void OnRootTapped(object sender, TappedRoutedEventArgs e)
-    {
-        if (ExpandedMode) return;
-        // Buttons in a future compact face keep their own interaction.
-        for (var node = e.OriginalSource as DependencyObject; node is not null && node != this; node = VisualTreeHelper.GetParent(node))
-            if (node is ButtonBase) return;
-        e.Handled = true;
-        await ActivateAsync();
-    }
-
-    private async Task ActivateAsync()
-    {
-        if (_activating || _disposed) return;
-        _activating = true;
-        try { await _activate(); }
-        catch { /* host expansion can be refused while another card is open */ }
-        finally { _activating = false; }
     }
 
     protected abstract Task RefreshDataAsync(bool firstLoad);
@@ -166,12 +157,12 @@ internal abstract class WidgetFace : Grid
     public void Dispose()
     {
         if (_disposed) return;
+        SetActive(false);
         _disposed = true;
         WidgetTimer.Stop();
         WidgetTimer.Tick -= OnTimerTick;
         Loaded -= OnLoaded;
         Unloaded -= OnUnloaded;
-        Tapped -= OnRootTapped;
         DisposeCore();
     }
 }
@@ -183,7 +174,6 @@ internal abstract class WidgetFace : Grid
 /// </summary>
 internal sealed class ImageWidgetView : WidgetFace
 {
-    private const double SlideSeconds = 4.5;
     private static readonly TimeSpan TransferDuration = TimeSpan.FromMilliseconds(640);
 
     private readonly Grid _grid = new() { Background = new SolidColorBrush(Colors.Transparent) };
@@ -195,15 +185,35 @@ internal sealed class ImageWidgetView : WidgetFace
     private int _transitionVersion;
     private DateTimeOffset _nextSwitch;
     private int _slideIndex;
+    private double _slideSeconds = MediaLibraryStore.DefaultImageSlideSeconds;
+    private bool _dragging;
+    private bool _dragMoved;
+    private double _dragOffset;
+    private double _dragStartX;
+    private Pointer? _dragPointer;
+    private DateTimeOffset _suppressTapUntil;
     private string? _signature;
     private long _libraryStamp = -1;
     private bool _builtOnce;
 
-    public ImageWidgetView(string dataDirectory, Func<Task> activate, bool expanded = false)
-        : base(dataDirectory, activate, expanded)
+    public ImageWidgetView(string dataDirectory, bool expanded = false, Action? expand = null)
+        : base(dataDirectory, expanded)
     {
+        WidgetTimer.Interval = TimeSpan.FromMilliseconds(500);
         UiKit.SetAutomationId(this, expanded ? "ImageCardBig" : "ImageCardWidget");
         Children.Add(RoundedFrame(_grid, 20));
+        PointerPressed += OnPointerPressed;
+        PointerMoved += OnPointerMoved;
+        PointerReleased += OnPointerReleased;
+        PointerCanceled += OnPointerCanceled;
+        PointerCaptureLost += OnPointerCaptureLost;
+        if (!expanded && expand is not null)
+        {
+            Tapped += (_, _) =>
+            {
+                if (!_dragMoved && DateTimeOffset.UtcNow >= _suppressTapUntil) expand();
+            };
+        }
     }
 
     protected override async Task RefreshDataAsync(bool firstLoad)
@@ -212,8 +222,9 @@ internal sealed class ImageWidgetView : WidgetFace
         if (!firstLoad && stamp == _libraryStamp) return;
         var store = new MediaLibraryStore(DataDir);
         var state = await store.LoadAsync();
-        if (IsDisposed) return;
+        if (IsDisposed || !IsActive) return;
         _libraryStamp = stamp;
+        _slideSeconds = state.ImageSlideSeconds;
         var images = state.Items.Where(i => i.Kind == MediaKind.Image).ToList();
         var selected = images.FirstOrDefault(i => i.Id == state.SelectedImageId) ?? images.FirstOrDefault();
         var ordered = new List<MediaCard>();
@@ -224,7 +235,8 @@ internal sealed class ImageWidgetView : WidgetFace
         }
         var signature = ordered.Count == 0
             ? "empty"
-            : string.Join(";", ordered.Select(i => $"{i.Id}:{i.StoredFileName}:{i.IsAnimated}"));
+            : string.Join(";", ordered.Select(i => $"{i.Id}:{i.StoredFileName}:{i.IsAnimated}"))
+              + $"|{state.ImageSlideSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}";
         if (_builtOnce && signature == _signature) return;
         _builtOnce = true;
         _signature = signature;
@@ -240,7 +252,7 @@ internal sealed class ImageWidgetView : WidgetFace
         _slides.Clear();
         _slides.AddRange(ordered);
         _slideIndex = 0;
-        _nextSwitch = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(SlideSeconds);
+        _nextSwitch = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(_slideSeconds);
 
         if (_slides.Count == 0)
         {
@@ -296,16 +308,18 @@ internal sealed class ImageWidgetView : WidgetFace
 
     protected override void OnWidgetTick(DateTimeOffset now, double seconds)
     {
-        if (_slides.Count < 2 || _transitioning || _store is null || IsDisposed) return;
+        if (_slides.Count < 2 || _transitioning || _dragging || _store is null || IsDisposed) return;
         if (now < _nextSwitch) return;
-        _nextSwitch = now + TimeSpan.FromSeconds(SlideSeconds);
-        AdvanceSlide();
+        _nextSwitch = now + TimeSpan.FromSeconds(_slideSeconds);
+        AdvanceSlide(1);
     }
 
-    private void AdvanceSlide()
+    private void AdvanceSlide(int step = 1, double dragStart = 0)
     {
         if (_slides.Count < 2 || _store is null || IsDisposed) return;
-        var nextIndex = (_slideIndex + 1) % _slides.Count;
+        var direction = step >= 0 ? 1 : -1;
+        var nextIndex = (_slideIndex + step) % _slides.Count;
+        if (nextIndex < 0) nextIndex += _slides.Count;
         var nextCard = _slides[nextIndex];
         var incoming = CreateImage(nextCard, 0);
         if (incoming is null) return;
@@ -329,17 +343,17 @@ internal sealed class ImageWidgetView : WidgetFace
         // Incoming card is dealt in from the right with EaseOut, while the old card is
         // carried out to the left with EaseIn. Width/scale/rotation all change over the
         // same 640 ms storyboard, giving a non-linear card-transfer motion.
-        AddAnimation(sb, incoming, tx, travel, 0, duration, easeOut);
+        AddAnimation(sb, incoming, tx, direction * travel, 0, duration, easeOut);
         AddAnimation(sb, incoming, sx, 0.84, 1, duration, easeOut);
         AddAnimation(sb, incoming, sy, 0.84, 1, duration, easeOut);
-        AddAnimation(sb, incoming, rot, -6.0, 0, duration, easeOut);
+        AddAnimation(sb, incoming, rot, -6.0 * direction, 0, duration, easeOut);
         AddAnimation(sb, incoming, op, 0, 1, duration, easeOut);
         if (old is not null)
         {
-            AddAnimation(sb, old, tx, 0, -travel * 0.92, duration, easeIn);
+            AddAnimation(sb, old, tx, dragStart, -direction * travel * 0.92, duration, easeIn);
             AddAnimation(sb, old, sx, 1, 0.82, duration, easeIn);
             AddAnimation(sb, old, sy, 1, 0.82, duration, easeIn);
-            AddAnimation(sb, old, rot, 0, 5.5, duration, easeIn);
+            AddAnimation(sb, old, rot, 0, 5.5 * direction, duration, easeIn);
             AddAnimation(sb, old, op, 1, 0, duration, easeIn);
         }
         sb.Completed += (_, _) =>
@@ -352,6 +366,8 @@ internal sealed class ImageWidgetView : WidgetFace
             _frontImage = incoming;
             _slideIndex = nextIndex;
             _transitioning = false;
+            _dragging = false;
+            _dragOffset = 0;
             if (!IsDisposed)
                 UiKit.SetAutomationId(incoming, ExpandedMode ? "ImageCardBigImage" : "ImageCardPreview");
         };
@@ -363,6 +379,7 @@ internal sealed class ImageWidgetView : WidgetFace
             _storyboard = null;
             _transitioning = false;
             _grid.Children.Remove(incoming);
+            if (_frontImage?.RenderTransform is CompositeTransform reset) reset.TranslateX = 0;
         }
     }
 
@@ -378,15 +395,148 @@ internal sealed class ImageWidgetView : WidgetFace
         sb.Children.Add(animation);
     }
 
+    private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_slides.Count < 2 || _transitioning || IsDisposed) return;
+        var point = e.GetCurrentPoint(this);
+        if (!point.Properties.IsLeftButtonPressed) return;
+        _dragging = true;
+        _dragMoved = false;
+        _dragOffset = 0;
+        _dragStartX = point.Position.X;
+        _dragPointer = e.Pointer;
+    }
+
+    private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging || _transitioning || IsDisposed || _frontImage is null) return;
+        if (_dragPointer is null || e.Pointer.PointerId != _dragPointer.PointerId) return;
+        var point = e.GetCurrentPoint(this);
+        if (!point.Properties.IsLeftButtonPressed) return;
+        var dx = point.Position.X - _dragStartX;
+        if (!_dragMoved && Math.Abs(dx) > 4)
+        {
+            _dragMoved = true;
+            CapturePointer(e.Pointer);
+        }
+        if (!_dragMoved) return;
+        _dragOffset = dx;
+        if (_frontImage.RenderTransform is CompositeTransform transform)
+            transform.TranslateX = dx;
+        e.Handled = true;
+    }
+
+    private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging) return;
+        if (_dragPointer is not null && e.Pointer.PointerId != _dragPointer.PointerId) return;
+        _dragging = false;
+        _dragPointer = null;
+        var moved = _dragMoved;
+        var offset = _dragOffset;
+        _dragOffset = 0;
+        if (!moved)
+        {
+            _dragMoved = false;
+            return;
+        }
+        _suppressTapUntil = DateTimeOffset.UtcNow.AddMilliseconds(300);
+        e.Handled = true;
+        if (!IsDisposed && !_transitioning && _frontImage is not null)
+        {
+            _nextSwitch = DateTimeOffset.UtcNow.AddSeconds(_slideSeconds);
+            var threshold = Math.Max(42, Math.Min(90, _grid.ActualWidth * 0.18));
+            if (Math.Abs(offset) >= threshold && _slides.Count > 1)
+                AdvanceSlide(offset < 0 ? 1 : -1, offset);
+            else
+                SnapBack();
+        }
+        _dragMoved = false;
+        ReleasePointerCaptures();
+    }
+
+    private void OnPointerCanceled(object sender, PointerRoutedEventArgs e) => CancelDrag();
+    private void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e) => CancelDrag();
+
+    private void CancelDrag()
+    {
+        if (!_dragging && !_dragMoved) return;
+        _dragging = false;
+        _dragMoved = false;
+        _dragPointer = null;
+        _dragOffset = 0;
+        if (!_transitioning && _frontImage?.RenderTransform is CompositeTransform transform)
+            transform.TranslateX = 0;
+    }
+
+    private void SnapBack()
+    {
+        if (_frontImage is null || _frontImage.RenderTransform is not CompositeTransform transform) return;
+        if (Math.Abs(transform.TranslateX) < 0.1)
+        {
+            transform.TranslateX = 0;
+            return;
+        }
+        _transitioning = true;
+        var version = ++_transitionVersion;
+        var sb = new Storyboard();
+        AddAnimation(sb, _frontImage, "(UIElement.RenderTransform).(CompositeTransform.TranslateX)",
+            transform.TranslateX, 0, TimeSpan.FromMilliseconds(220),
+            new CubicEase { EasingMode = EasingMode.EaseOut });
+        sb.Completed += (_, _) =>
+        {
+            if (version != _transitionVersion) return;
+            transform.TranslateX = 0;
+            sb.Stop();
+            _storyboard = null;
+            _transitioning = false;
+        };
+        _storyboard = sb;
+        try { sb.Begin(); }
+        catch
+        {
+            _storyboard = null;
+            _transitioning = false;
+            transform.TranslateX = 0;
+        }
+    }
+
     private void CancelTransition()
     {
         _transitionVersion++;
         _transitioning = false;
+        _dragging = false;
+        _dragMoved = false;
+        _dragOffset = 0;
         if (_storyboard is not null)
         {
             try { _storyboard.Stop(); } catch { /* view may be tearing down */ }
             _storyboard = null;
         }
+        if (_frontImage?.RenderTransform is CompositeTransform transform)
+        {
+            transform.TranslateX = 0;
+            transform.ScaleX = 1;
+            transform.ScaleY = 1;
+            transform.Rotation = 0;
+        }
+        if (_frontImage is not null) _frontImage.Opacity = 1;
+    }
+
+    protected override void OnDeactivated()
+    {
+        CancelTransition();
+        foreach (var image in _grid.Children.OfType<Image>().ToArray())
+        {
+            if (image.Source is BitmapImage { IsAnimatedBitmap: true } bitmap) bitmap.Stop();
+            if (image != _frontImage) _grid.Children.Remove(image);
+        }
+    }
+
+    protected override void OnActivated()
+    {
+        _nextSwitch = DateTimeOffset.UtcNow.AddSeconds(_slideSeconds);
+        if (_frontImage?.Source is BitmapImage bitmap && bitmap.IsAnimatedBitmap) bitmap.Play();
     }
 
     protected override void DisposeCore()
@@ -408,9 +558,10 @@ internal sealed class VideoWidgetView : WidgetFace
     private long _libraryStamp = -1;
     private bool _builtOnce;
 
-    public VideoWidgetView(string dataDirectory, Func<Task> activate, bool expanded = false)
-        : base(dataDirectory, activate, expanded)
+    public VideoWidgetView(string dataDirectory, bool expanded = false)
+        : base(dataDirectory, expanded)
     {
+        WidgetTimer.Interval = TimeSpan.FromSeconds(2);
         UiKit.SetAutomationId(this, expanded ? "VideoCardBig" : "VideoCardWidget");
         Children.Add(RoundedFrame(_grid, 20));
     }
@@ -421,7 +572,7 @@ internal sealed class VideoWidgetView : WidgetFace
         if (!firstLoad && stamp == _libraryStamp) return;
         var store = new MediaLibraryStore(DataDir);
         var state = await store.LoadAsync();
-        if (IsDisposed) return;
+        if (IsDisposed || !IsActive) return;
         _libraryStamp = stamp;
         var selected = state.Items.FirstOrDefault(i => i.Kind == MediaKind.Video && i.Id == state.SelectedVideoId)
                        ?? state.Items.FirstOrDefault(i => i.Kind == MediaKind.Video);
@@ -554,18 +705,69 @@ internal sealed class PetWidgetView : WidgetFace
     };
     private PetEngine? _engine;
     private long _petStamp = -1;
+    private readonly TextBlock _healthPreview;
+    private readonly TextBlock _satietyPreview;
+    private readonly TextBlock _moodPreview;
+    private readonly TextBlock _coinPreview;
 
-    public PetWidgetView(string dataDirectory, Func<Task> activate) : base(dataDirectory, activate)
+    public PetWidgetView(string dataDirectory) : base(dataDirectory)
     {
+        Tag = "widget:motion";
         UiKit.SetAutomationId(this, "PetCardWidget");
         UiKit.SetAutomationName(this, "马赛克小猫，点击打开并照顾它");
         var host = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
+        host.Tag = "widget:shared:stage";
         host.Background = UiKit.Gradient(
             (0, Color.FromArgb(255, 0x24, 0x1F, 0x42)),
             (0.5, Color.FromArgb(255, 0x4B, 0x32, 0x62)),
             (1, Color.FromArgb(255, 0x8B, 0x50, 0x69)));
-        host.Children.Add(_catArt);
-        Children.Add(RoundedFrame(host, 20));
+        _catArt.Tag = "widget:shared:cat";
+        _healthPreview = PreviewValue("❤ 86", 0xFF8FA3);
+        _satietyPreview = PreviewValue("🍗 82", 0xFFC266);
+        _moodPreview = PreviewValue("😊 76", 0x74E0C1);
+        _coinPreview = PreviewValue("🪙 40", 0xF7CF65);
+        var previewRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        previewRow.Children.Add(_healthPreview);
+        previewRow.Children.Add(_satietyPreview);
+        previewRow.Children.Add(_moodPreview);
+        previewRow.Children.Add(_coinPreview);
+        var preview = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(160, 16, 14, 36)),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(8, 4, 8, 4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(10, 0, 0, 10),
+            IsHitTestVisible = false,
+            Child = previewRow
+        };
+        var scene = new Grid();
+        scene.Children.Add(host);
+        scene.Children.Add(_catArt);
+        scene.Children.Add(preview);
+        Children.Add(RoundedFrame(scene, 20));
+    }
+
+    private static TextBlock PreviewValue(string text, uint rgb) => new()
+    {
+        Text = text, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+        Foreground = UiKit.Solid(rgb), VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private void UpdatePreview()
+    {
+        if (_engine is null) return;
+        var state = _engine.State;
+        SetText(_healthPreview, $"❤ {UiKit.RoundStat(state.Health):0}");
+        SetText(_satietyPreview, $"🍗 {UiKit.RoundStat(state.Satiety):0}");
+        SetText(_moodPreview, $"😊 {UiKit.RoundStat(state.Mood):0}");
+        SetText(_coinPreview, $"🪙 {state.Coins}");
+    }
+
+    private static void SetText(TextBlock block, string text)
+    {
+        if (!string.Equals(block.Text, text, StringComparison.Ordinal)) block.Text = text;
     }
 
     protected override async Task RefreshDataAsync(bool firstLoad)
@@ -574,7 +776,7 @@ internal sealed class PetWidgetView : WidgetFace
         if (!firstLoad && stamp == _petStamp) return;
         var now = DateTimeOffset.UtcNow;
         var loaded = await new PetSaveStore(DataDir).LoadAsync(_registry, now);
-        if (IsDisposed) return;
+        if (IsDisposed || !IsActive) return;
         _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
         if (loaded.State is not null && _registry.TryGet(loaded.State.SpeciesId, out var species))
         {
@@ -586,11 +788,13 @@ internal sealed class PetWidgetView : WidgetFace
         {
             _engine = PetEngine.Start(_registry.All[0], now);
         }
+        UpdatePreview();
     }
 
     protected override void OnWidgetTick(DateTimeOffset now, double seconds)
     {
         if (_engine is not null) _engine.Advance(now);
+        UpdatePreview();
         var phase = seconds % 4.4;
         _catArt.SetEyesClosed(phase > 4.08 && phase < 4.2);
         var idle = Math.Sin(seconds * 2.3);
@@ -635,8 +839,10 @@ internal sealed class PetBigWidgetView : WidgetFace
     private double _clockNow;
     private DateTimeOffset _messageHoldUntil;
 
-    public PetBigWidgetView(string dataDirectory, Func<Task> activate) : base(dataDirectory, activate, expandedMode: true)
+    public PetBigWidgetView(string dataDirectory) : base(dataDirectory, expandedMode: true)
     {
+        Tag = "widget:motion";
+        _catArt.Tag = "widget:shared:cat";
         UiKit.SetAutomationId(this, "PetCardBig");
         _species = _registry.All.FirstOrDefault();
 
@@ -658,18 +864,18 @@ internal sealed class PetBigWidgetView : WidgetFace
         };
         _fxPanel.Children.Add(_fxEmoji);
         _fxPanel.Children.Add(_fxDelta);
-        var stageGrid = new Grid();
+        var stageGrid = new Grid { Margin = new Thickness(10) };
         stageGrid.Children.Add(_catArt);
         stageGrid.Children.Add(_fxPanel);
         var stage = new Border
         {
             CornerRadius = new CornerRadius(20),
-            Padding = new Thickness(10),
+            Tag = "widget:shared:stage",
             Background = UiKit.Gradient(
                 (0, Color.FromArgb(255, 0x24, 0x1F, 0x42)),
                 (0.5, Color.FromArgb(255, 0x4B, 0x32, 0x62)),
                 (1, Color.FromArgb(255, 0x8B, 0x50, 0x69))),
-            Child = stageGrid
+            IsHitTestVisible = false
         };
 
         _nameText = new TextBlock
@@ -785,7 +991,7 @@ internal sealed class PetBigWidgetView : WidgetFace
         UiKit.SetAutomationName(_buySnackButton, "花金币补货一条小鱼干");
         _buySnackButton.Click += async (_, _) => await BuySnackAsync();
 
-        var right = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var right = new StackPanel { Tag = "widget:reveal", Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         right.Children.Add(header);
         right.Children.Add(_messageText);
         right.Children.Add(stats);
@@ -797,6 +1003,7 @@ internal sealed class PetBigWidgetView : WidgetFace
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         layout.Children.Add(stage);
+        layout.Children.Add(stageGrid);
         Grid.SetColumn(right, 1);
         layout.Children.Add(right);
         Children.Add(layout);
@@ -839,7 +1046,7 @@ internal sealed class PetBigWidgetView : WidgetFace
         if (!firstLoad && stamp == _petStamp) return;
         var now = DateTimeOffset.UtcNow;
         var loaded = await new PetSaveStore(DataDir).LoadAsync(_registry, now);
-        if (IsDisposed) return;
+        if (IsDisposed || !IsActive) return;
         _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
         if (loaded.State is not null && _registry.TryGet(loaded.State.SpeciesId, out var species))
         {

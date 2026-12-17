@@ -7,6 +7,6 @@
   "author": "luolan",
   "website": "https://github.com/luolangaga/tubatools",
   "icon": "assets/icon.svg",
-  "fullTrust": true,
+  "fullTrust": false,
   "permissions": []
 }

@@ -3,41 +3,27 @@ using MoreCard.Ui;
 
 namespace MoreCard;
 
-public sealed class MoreCardPlugin : ITubaPlugin, IPluginStartup
+public sealed class MoreCardPlugin : ITubaPlugin
 {
-    private WidgetPatcher? _patcher;
-
     public void Register(IPluginHost host)
     {
-        // Deliberately no host.RegisterTool / RegisterOpen here: MoreCard adds no built-in
-        // tools. The three widget entries are installed into ComputerPage's own add-widget
-        // menu from StartupAsync via fullTrust, so 内置工具 and search stay untouched.
-    }
-
-    public ValueTask StartupAsync(IPluginStartupContext context, CancellationToken ct = default)
-    {
-        _patcher?.Dispose();
-        _patcher = null;
-        if (context.HostAccess is { } host)
+        host.RegisterWidget(new()
         {
-            try
-            {
-                var patcher = new WidgetPatcher(host, context.DataDirectory, context.PluginId);
-                patcher.Start();
-                _patcher = patcher;
-            }
-            catch
-            {
-                // The tool page remains fully usable if a host build has a different widget tree.
-            }
-        }
-        return ValueTask.CompletedTask;
-    }
-
-    public ValueTask ShutdownAsync(CancellationToken ct = default)
-    {
-        _patcher?.Dispose();
-        _patcher = null;
-        return ValueTask.CompletedTask;
+            Id = "image-card", Name = "图片卡片", FullBleed = true,
+            ExpandOnTap = false,
+            CreateView = context => new ImageWidgetView(context.DataDirectory, context.IsExpanded, context.Expand)
+        });
+        host.RegisterWidget(new()
+        {
+            Id = "video-card", Name = "视频卡片", FullBleed = true,
+            CreateView = context => new VideoWidgetView(context.DataDirectory, context.IsExpanded)
+        });
+        host.RegisterWidget(new()
+        {
+            Id = "pet-card", Name = "马赛克小猫", FullBleed = true,
+            CreateView = context => context.IsExpanded
+                ? new PetBigWidgetView(context.DataDirectory)
+                : new PetWidgetView(context.DataDirectory)
+        });
     }
 }

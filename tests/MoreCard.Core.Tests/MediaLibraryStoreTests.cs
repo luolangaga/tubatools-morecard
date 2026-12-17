@@ -143,4 +143,30 @@ public sealed class MediaLibraryStoreTests
         Assert.Null(loaded.SelectedImageId);
         Assert.Throws<MediaStoreException>(() => store.GetMediaPath(state.Items[0]));
     }
+
+    [Fact]
+    public async Task Slide_interval_defaults_persists_validates_and_is_sanitized_on_load()
+    {
+        using var data = new TempDirectory();
+        var store = new MediaLibraryStore(data.Path);
+        var loaded = await store.LoadAsync();
+        Assert.Equal(MediaLibraryStore.DefaultImageSlideSeconds, loaded.ImageSlideSeconds);
+
+        await store.SetImageSlideSecondsAsync(2.5);
+        Assert.Equal(2.5, store.State.ImageSlideSeconds);
+        var reloaded = await new MediaLibraryStore(data.Path).LoadAsync();
+        Assert.Equal(2.5, reloaded.ImageSlideSeconds);
+
+        await Assert.ThrowsAsync<MediaStoreException>(() => store.SetImageSlideSecondsAsync(0.2));
+        await Assert.ThrowsAsync<MediaStoreException>(() => store.SetImageSlideSecondsAsync(double.NaN));
+        Assert.Equal(2.5, store.State.ImageSlideSeconds);
+
+        await File.WriteAllTextAsync(Path.Combine(data.Path, "library.json"), "{\"imageSlideSeconds\":999}");
+        var clampedHigh = await new MediaLibraryStore(data.Path).LoadAsync();
+        Assert.Equal(MediaLibraryStore.MaxImageSlideSeconds, clampedHigh.ImageSlideSeconds);
+
+        await File.WriteAllTextAsync(Path.Combine(data.Path, "library.json"), "{\"imageSlideSeconds\":-3}");
+        var clampedLow = await new MediaLibraryStore(data.Path).LoadAsync();
+        Assert.Equal(MediaLibraryStore.MinImageSlideSeconds, clampedLow.ImageSlideSeconds);
+    }
 }

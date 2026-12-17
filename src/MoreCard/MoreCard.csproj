@@ -10,7 +10,7 @@
     <AssemblyName>Tubatools.MoreCard</AssemblyName>
     <RootNamespace>MoreCard</RootNamespace>
     <PackageId>Tubatools.MoreCard</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.3</Version>
     <Authors>luolan</Authors>
     <RepositoryUrl>https://github.com/luolangaga/tubatools-morecard</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -26,8 +26,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 公开 SDK 2.4.0 提供插件宿主契约；运行时由宿主提供同身份程序集，禁止把 SDK 打进包。 -->
-    <PackageReference Include="TubaWinUi3.PluginSdk" Version="2.4.0" PrivateAssets="all" ExcludeAssets="runtime" />
+    <!-- 原生小组件 SDK 2.5.0 提供插件宿主契约；运行时由宿主提供同身份程序集，禁止把 SDK 打进包。 -->
+    <PackageReference Include="TubaWinUi3.PluginSdk" Version="2.5.0" PrivateAssets="all" ExcludeAssets="runtime" />
     <!-- 仅编译引用 WinUI；开发版宿主 1.9.5 自带同版本运行时。 -->
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" ExcludeAssets="runtime;native" />
   </ItemGroup>

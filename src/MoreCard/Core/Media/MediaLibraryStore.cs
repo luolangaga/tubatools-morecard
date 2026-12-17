@@ -9,6 +9,9 @@ namespace MoreCard.Core.Media;
 public sealed class MediaLibraryStore
 {
     public const int MaxItemsPerKind = 80;
+    public const double DefaultImageSlideSeconds = 4.5;
+    public const double MinImageSlideSeconds = 1.5;
+    public const double MaxImageSlideSeconds = 300;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -55,6 +58,7 @@ public sealed class MediaLibraryStore
                 loaded.Items = Sanitize(loaded.Items);
                 loaded.SelectedImageId = PickSelected(loaded, MediaKind.Image);
                 loaded.SelectedVideoId = PickSelected(loaded, MediaKind.Video);
+                loaded.ImageSlideSeconds = SanitizeSlideSeconds(loaded.ImageSlideSeconds);
                 State = loaded;
                 _loaded = true;
                 return State;
@@ -136,6 +140,11 @@ public sealed class MediaLibraryStore
         && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
         && !Path.IsPathRooted(name)
         && !name.Contains("..", StringComparison.Ordinal);
+
+    private static double SanitizeSlideSeconds(double value) =>
+        double.IsFinite(value)
+            ? Math.Clamp(value, MinImageSlideSeconds, MaxImageSlideSeconds)
+            : DefaultImageSlideSeconds;
 
     public string GetMediaPath(MediaCard card)
     {
@@ -264,6 +273,7 @@ public sealed class MediaLibraryStore
                 loaded.Items = Sanitize(loaded.Items);
                 loaded.SelectedImageId = PickSelected(loaded, MediaKind.Image);
                 loaded.SelectedVideoId = PickSelected(loaded, MediaKind.Video);
+                loaded.ImageSlideSeconds = SanitizeSlideSeconds(loaded.ImageSlideSeconds);
                 State = loaded;
             }
             catch (JsonException)
@@ -297,6 +307,34 @@ public sealed class MediaLibraryStore
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 throw new MediaStoreException("没能保存卡片选择：" + ex.Message, ex);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Sets the interval (seconds) used to advance the image slideshow.</summary>
+    public async Task SetImageSlideSecondsAsync(double seconds, CancellationToken ct = default)
+    {
+        if (!double.IsFinite(seconds) || seconds < MinImageSlideSeconds || seconds > MaxImageSlideSeconds)
+            throw new MediaStoreException($"轮播间隔需要在 {MinImageSlideSeconds:0.#} 到 {MaxImageSlideSeconds:0.#} 秒之间。");
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_loaded) await LoadCoreAsync(ct).ConfigureAwait(false);
+            if (Math.Abs(State.ImageSlideSeconds - seconds) < 0.0001) return;
+            var before = State.ImageSlideSeconds;
+            State.ImageSlideSeconds = seconds;
+            try
+            {
+                await SaveLibraryLockedAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                State.ImageSlideSeconds = before;
+                throw new MediaStoreException("没能保存轮播间隔：" + ex.Message, ex);
             }
         }
         finally

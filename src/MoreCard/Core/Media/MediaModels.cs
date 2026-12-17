@@ -28,6 +28,8 @@ public sealed class MediaLibraryState
     public List<MediaCard> Items { get; set; } = [];
     public string? SelectedImageId { get; set; }
     public string? SelectedVideoId { get; set; }
+    /// <summary>Seconds between automatic image slideshow switches.</summary>
+    public double ImageSlideSeconds { get; set; } = 4.5;
 
     public string? SelectedId(MediaKind kind) => kind == MediaKind.Image ? SelectedImageId : SelectedVideoId;
 
