@@ -23,7 +23,7 @@ public class CaptureHost : DispatchProxy
 }
 
 
-internal static class Program
+internal static partial class Program
 {
     static readonly System.Diagnostics.Stopwatch Clock=System.Diagnostics.Stopwatch.StartNew();
     static readonly System.Diagnostics.Process Self=System.Diagnostics.Process.GetCurrentProcess();
@@ -41,10 +41,10 @@ internal static class Program
         return new{n=a.Length,p50=P(.5),p95=P(.95),p99=P(.99),max=P(1),over16_67=a.Count(v=>v>1000.0/60),over20=a.Count(v=>v>20),over33=a.Count(v=>v>33.4),over100=a.Count(v=>v>100)};
     }
     static void Before(object? s,object a){
-        try{var now=System.Diagnostics.Stopwatch.GetTimestamp();if(last!=0){var lag=System.Diagnostics.Stopwatch.GetElapsedTime(last,now).TotalMilliseconds;intervals.Add(lag);if(lag>20)outliers.Add(new{kind="callback",atMs=Math.Round(T-lastFrame,1),ms=Math.Round(lag,1),view=shown});}last=now;var before=T;step?.Invoke(before-lastFrame,frames++);work.Add(T-before);}
+        try{var now=System.Diagnostics.Stopwatch.GetTimestamp();if(last!=0){var lag=System.Diagnostics.Stopwatch.GetElapsedTime(last,now).TotalMilliseconds;intervals.Add(lag);if(lag>20)outliers.Add(new{kind="callback",atMs=Math.Round(T-lastFrame,1),ms=Math.Round(lag,1),view=shown,diag=TailSnapshot()});}last=now;var before=T;step?.Invoke(before-lastFrame,frames++);work.Add(T-before);}
         catch(Exception e){pending=e;step=null;}
     }
-    static void After(object? s,Microsoft.UI.Xaml.Media.RenderedEventArgs a){ var ms=a.FrameDuration.TotalMilliseconds;renders.Add(ms);if(ms>20)outliers.Add(new{kind="XAML",atMs=Math.Round(T-lastFrame,1),ms=Math.Round(ms,1),view=shown}); }
+    static void After(object? s,Microsoft.UI.Xaml.Media.RenderedEventArgs a){ var ms=a.FrameDuration.TotalMilliseconds;renders.Add(ms);if(ms>20)outliers.Add(new{kind="XAML",atMs=Math.Round(T-lastFrame,1),ms=Math.Round(ms,1),view=shown,diag=TailSnapshot()}); }
     static async Task RunFrames(string name,int ms,Action<double,int>? update){
         phase=name;outliers.Clear();intervals.Clear();work.Clear();renders.Clear();frames=0;last=0;step=update;pending=null;lastFrame=T;
         var cpu=Self.TotalProcessorTime;var pause=GC.GetTotalPauseDuration();var gc=new[]{GC.CollectionCount(0),GC.CollectionCount(1),GC.CollectionCount(2)};long alloc=GC.GetTotalAllocatedBytes(false),qpc=System.Diagnostics.Stopwatch.GetTimestamp();
@@ -52,7 +52,7 @@ internal static class Program
         Microsoft.UI.Xaml.Media.CompositionTarget.Rendered+=After;
         try{await Task.Delay(ms);}finally{Microsoft.UI.Xaml.Media.CompositionTarget.Rendering-=Before;Microsoft.UI.Xaml.Media.CompositionTarget.Rendered-=After;step=null;}
         if(pending!=null)throw pending;
-        var elapsed=T-lastFrame;var row=new{phase=name,qpc,finishQpc=System.Diagnostics.Stopwatch.GetTimestamp(),elapsed=Math.Round(elapsed,1),cpuMs=Math.Round((Self.TotalProcessorTime-cpu).TotalMilliseconds,1),windowCaptureIntervalsMs=cadence is null?null:Stats(cadence.ForPeriod(qpc,System.Diagnostics.Stopwatch.GetTimestamp())),allocatedBytes=GC.GetTotalAllocatedBytes(false)-alloc,gcPauseMs=(GC.GetTotalPauseDuration()-pause).TotalMilliseconds,gcCollections=new[]{GC.CollectionCount(0)-gc[0],GC.CollectionCount(1)-gc[1],GC.CollectionCount(2)-gc[2]},callbackIntervalsMs=Stats(intervals),xamlRenderDurationMs=Stats(renders),uiWorkMs=Stats(work),outliers=outliers.ToArray()}; rows.Add(row);Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(row));
+        var elapsed=T-lastFrame;var row=new{phase=name,qpc,finishQpc=System.Diagnostics.Stopwatch.GetTimestamp(),elapsed=Math.Round(elapsed,1),cpuMs=Math.Round((Self.TotalProcessorTime-cpu).TotalMilliseconds,1),windowCaptureIntervalsMs=cadence is null?null:Stats(cadence.ForPeriod(qpc,System.Diagnostics.Stopwatch.GetTimestamp())),allocatedBytes=GC.GetTotalAllocatedBytes(false)-alloc,gcPauseMs=(GC.GetTotalPauseDuration()-pause).TotalMilliseconds,gcCollections=new[]{GC.CollectionCount(0)-gc[0],GC.CollectionCount(1)-gc[1],GC.CollectionCount(2)-gc[2]},callbackIntervalsMs=Stats(intervals),xamlRenderDurationMs=Stats(renders),uiWorkMs=Stats(work),diagnostics=TailSnapshot(),outliers=outliers.ToArray()}; rows.Add(row);Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(row));
     }
     static async void Run(string[] args){try{
         output=Path.GetFullPath(args[2]);Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -66,6 +66,7 @@ internal static class Program
         var win=new Window{Title="MoreCard / independent render benchmark"};win.AppWindow.IsShownInSwitchers=false;win.AppWindow.Move(new Windows.Graphics.PointInt32(-12000,-12000));win.AppWindow.Resize(new Windows.Graphics.SizeInt32(1250,900));
         var surface=new Grid();win.Content=surface;win.AppWindow.Show(false);await Task.Delay(600);
         if(args.Contains("--own-window-cadence"))cadence=OwnWindowCadence.Open(WinRT.Interop.WindowNative.GetWindowHandle(win));
+        if(args.Contains("--tail")) {await TailGate(items,fix,win,surface);return;}
         var cold=new Dictionary<string,double>();var warm=new Dictionary<string,List<double>>();
         IPluginWidgetView New(string key,bool big)=>items[key].CreateView!(new PluginWidgetContext("perf-"+key,fix,big){Expand=()=>{},Collapse=()=>{}});
         for(int pass=0;pass<5;pass++)foreach(var def in defs)foreach(var big in new[]{false,true}){
