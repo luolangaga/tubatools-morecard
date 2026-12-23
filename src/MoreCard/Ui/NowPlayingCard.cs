@@ -515,6 +515,7 @@ internal sealed class NowPlayingCard : EverydayCard, IPluginWidgetView
 
     private void RenderSession(ObservedSession item, int epoch, bool animateMetadata = true)
     {
+        _emptyDetail=null;
         var session = item.Session;
         var media = item.Media!;
         var playback = item.Playback!;
@@ -961,8 +962,11 @@ internal sealed class NowPlayingCard : EverydayCard, IPluginWidgetView
         return string.IsNullOrWhiteSpace(label) ? "Windows 播放器" : ShortTitle(label);
     }
 
+    private string? _emptyDetail;
     private void Empty(string detail)
     {
+        if(_emptyDetail==detail && _track is null) return;
+        _emptyDetail=detail;
         _track = null;
         AbortSourceGesture();
         ResetSourceMotion();
@@ -1045,6 +1049,7 @@ internal sealed class NowPlayingCard : EverydayCard, IPluginWidgetView
 
     private void StopPulse()
     {
+        if (_meter is null && _spectrum is null && !_visualTimer.IsEnabled) return;
         _visualTimer.Stop();
         _spectrum?.Dispose();
         _spectrum = null;
@@ -1066,7 +1071,8 @@ internal sealed class NowPlayingCard : EverydayCard, IPluginWidgetView
     {
         try
         {
-            using var stream = await thumbnail.OpenReadAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            using var stream = await thumbnail.OpenReadAsync().AsTask(timeout.Token);
             if (!IsActive || epoch != _epoch || version != _coverVersion) return;
             if(stream.Size>8*1024*1024){ClearArt();return;}
             var bitmap = new BitmapImage { DecodePixelWidth = ExpandedMode?360:144 };
@@ -1124,7 +1130,10 @@ internal sealed class NowPlayingCard : EverydayCard, IPluginWidgetView
         try
         {
             if (_selected is not { Eligible: true } selected) return;
-            await command(selected.Session);
+            // A disappearing or suspended external player must not leave the
+            // shared transport guard latched and every future button ignored.
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await command(selected.Session).AsTask(timeout.Token);
             if (IsActive)
             {
                 QueueRefresh();

@@ -18,9 +18,9 @@ internal sealed class DurationTimerCard : EverydayCard
     private readonly Grid _commands = Columns(4);
     private readonly StackPanel? _settings;
     private readonly List<Control> _settingsControls = [];
-    private readonly NumberBox? _hours;
-    private readonly NumberBox? _minutes;
-    private readonly NumberBox? _seconds;
+    private NumberBox? _hours;
+    private NumberBox? _minutes;
+    private NumberBox? _seconds;
     private DurationTimerPhase? _visiblePhase;
     private int _loadedDuration;
     private bool _busy;
@@ -110,22 +110,38 @@ internal sealed class DurationTimerCard : EverydayCard
             _settings.Children.Add(presets);
 
             var fields = Columns(6);
-            _hours = NumberField("时", "MoreCardDurationHours", 23);
-            _minutes = NumberField("分", "MoreCardDurationMinutes", 59);
-            _seconds = NumberField("秒", "MoreCardDurationSeconds", 59);
-            foreach (var field in new[] { _hours, _minutes, _seconds })
-            {
-                fields.ColumnDefinitions.Add(FillColumn());
-                Grid.SetColumn(field, fields.Children.Count);
-                fields.Children.Add(field);
-                _settingsControls.Add(field);
+            // Construction of native NumberBox templates can exceed a frame when all
+            // three are realized together. Reserve their final positions; materialize
+            // one input per UI turn, only after this expanded view is actually loaded.
+            for(int i=0;i<3;i++)fields.ColumnDefinitions.Add(FillColumn());
+            fields.MinHeight=56;
+            var forming=Label("正在准备时间输入框…",12,secondary:true);
+            forming.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumnSpan(forming,3);
+            fields.Children.Add(forming);
+            int fieldIndex=0;bool queued=false;
+            void Schedule(){
+                if(queued || fieldIndex>=3 || !fields.IsLoaded || IsDisposed)return;
+                queued=true;
+                if(!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>{
+                    queued=false;if(!fields.IsLoaded||IsDisposed)return;
+                    int i=fieldIndex++;var field=i switch{
+                        0=>_hours=NumberField("时","MoreCardDurationHours",23),
+                        1=>_minutes=NumberField("分","MoreCardDurationMinutes",59),
+                        _=>_seconds=NumberField("秒","MoreCardDurationSeconds",59)};
+                    if(i==0) fields.Children.Remove(forming);
+                    field.IsEnabled=false;Grid.SetColumn(field,i);fields.Children.Add(field);_settingsControls.Add(field);
+                    if(fieldIndex<3) Schedule();
+                    else {_loadedDuration=-1;RenderCurrent();}
+                }))queued=false;
             }
+            fields.Loaded+=(_,_)=>Schedule();
             _settings.Children.Add(fields);
             var apply = ActionButton("应用自定义时长", "MoreCardDurationApply");
             apply.HorizontalAlignment = HorizontalAlignment.Left;
             apply.Click += async (_, _) =>
             {
-                var h = _hours!.Value;
+                if(_hours is null || _minutes is null || _seconds is null)return;
+                var h = _hours.Value;
                 var m = _minutes!.Value;
                 var s = _seconds!.Value;
                 if (!WholeRange(h, 23) || !WholeRange(m, 59) || !WholeRange(s, 59) || (h + m + s) == 0)
@@ -239,7 +255,8 @@ internal sealed class DurationTimerCard : EverydayCard
         _reset.IsEnabled = !_busy && display.Phase != DurationTimerPhase.Ready;
         if (_settings is null) return;
         foreach (var control in _settingsControls)
-            control.IsEnabled = !_busy && display.Phase is DurationTimerPhase.Ready or DurationTimerPhase.Finished;
+            control.IsEnabled = _seconds!=null && !_busy && (display.Phase is DurationTimerPhase.Ready or DurationTimerPhase.Finished);
+        if(_hours==null || _minutes==null || _seconds==null) return;
         if (_loadedDuration == display.TotalSeconds) return;
         _loadedDuration = display.TotalSeconds;
         _hours!.Value = _loadedDuration / 3600;

@@ -13,7 +13,13 @@ public static class AtomicJsonFile
         WriteIndented = true
     };
 
-    public static async Task<T?> ReadAsync<T>(string path, CancellationToken ct = default) where T : class
+    public static Task<T?> ReadAsync<T>(string path, CancellationToken ct = default) where T : class
+        => SynchronizationContext.Current is null ? ReadCoreAsync<T>(path,ct)
+           : Task.Run(() => ReadCoreAsync<T>(path,ct),ct);
+
+    // File metadata checks and opening even an async stream can block (e.g. cloud
+    // or antivirus-backed data folders). Do not run those operations on WinUI.
+    private static async Task<T?> ReadCoreAsync<T>(string path,CancellationToken ct) where T : class
     {
         if (!File.Exists(path)) return null;
         try

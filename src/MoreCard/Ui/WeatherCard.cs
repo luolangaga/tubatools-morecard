@@ -28,7 +28,8 @@ internal sealed class WeatherCard : EverydayCard
     private readonly StackPanel _pagerLine = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly Button _previous = ActionButton("‹", "MoreCardWeatherPrevious", "上一个城市");
     private readonly Button _next = ActionButton("›", "MoreCardWeatherNext", "下一个城市");
-    private readonly ComboBox _choices = new() { PlaceholderText = "选择搜索结果", DisplayMemberPath = nameof(WeatherPlace.DisplayName) };
+    private readonly ComboBox? _resultBox;
+    private ComboBox _choices => _resultBox!; // Expanded editor only.
     private readonly Dictionary<WeatherPlace, Sample> _cache = new();
     private readonly List<WeatherPlace> _cities = [];
     private readonly Action _expand;
@@ -83,6 +84,7 @@ internal sealed class WeatherCard : EverydayCard
             return;
         }
 
+        _resultBox = new ComboBox { PlaceholderText = "选择搜索结果", DisplayMemberPath = nameof(WeatherPlace.DisplayName) };
         var forecast = new StackPanel { Spacing = 5 };
         forecast.Children.Add(_deck);
         forecast.Children.Add(_pagerLine);
@@ -348,6 +350,7 @@ internal sealed class WeatherCard : EverydayCard
     {
         _searchRequest?.Cancel();
         _searchRequest = null;
+        if(_resultBox is null) return;
         _choices.IsDropDownOpen = false;
         _choices.ItemsSource = null;
         _choices.Visibility = Visibility.Collapsed;

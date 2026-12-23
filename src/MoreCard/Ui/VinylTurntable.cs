@@ -35,8 +35,7 @@ internal sealed class VinylTurntable : Grid
             try {
                 using var original=typeof(VinylTurntable).Assembly.GetManifestResourceStream("MoreCard.VinylSurface");
                 if(original is null)return;
-                using var bytes=new MemoryStream();await original.CopyToAsync(bytes);bytes.Position=0;
-                using var random=bytes.AsRandomAccessStream();await map.SetSourceAsync(random);
+                using var random=original.AsRandomAccessStream();await map.SetSourceAsync(random);
             } catch { /* Graphite fallback still looks like a record without the texture. */ }
         }
         Fill();return map;
@@ -65,7 +64,7 @@ internal sealed class VinylTurntable : Grid
         var etching=new TextBlock{Text="33 ⅓  ·  STEREO",FontSize=3.3,CharacterSpacing=80,Foreground=UiKit.Solid(0xB9B8B0,112)};
         Canvas.SetLeft(etching,77);Canvas.SetTop(etching,40);etch.Children.Add(etching);_rotor.Children.Add(etch);
         seat.Children.Add(new Ellipse{Width=6.3,Height=6.3,Fill=UiKit.Gradient((0,UiKit.Color(0xFBF8E8)),(.35,UiKit.Color(0xAEB0AA)),(1,UiKit.Color(0x3C4141))),Stroke=UiKit.Solid(0x2D3034),StrokeThickness=.65});
-        _arm=(Canvas)XamlReader.Load("""
+        _arm=(Canvas)CachedWidgetArt.Create("tonearm","""
         <Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="200" Height="200" IsHitTestVisible="False">
           <Path Data="M 169,10 L 170,48 Q 171,52 175,57 L 181,65 L 181,88" Stroke="#6A131519" StrokeThickness="5.8" StrokeEndLineCap="Round"/>
           <Path Data="M 168,10 L 169,47 Q 169,51 173,56 L 179,65 L 179,86" Stroke="#FF474848" StrokeThickness="4.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>

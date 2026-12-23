@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -12,7 +14,7 @@ using Windows.UI;
 namespace MoreCard.Ui;
 
 /// <summary>
-/// Original 26×24 pixel mosaic kitten. Palette runs share a few vector paths; it scales
+/// Original 26×24 pixel mosaic kitten. Palette layers share two high-density textures; it scales
 /// sharply with the window and does not need an image asset or external rendering service.
 /// </summary>
 internal sealed class MosaicCatArt : Grid
@@ -67,6 +69,7 @@ internal sealed class MosaicCatArt : Grid
     private readonly Grid _tail = Plane();
     private readonly Canvas _lids = new() { Width = Columns, Height = Rows };
     private bool _closed;
+    private readonly Visual _lidVisual;
     private string? _motion;
     private static Grid Plane() => new() { Width = Columns, Height = Rows, IsHitTestVisible = false };
     public MosaicCatArt(double width = 292, double height = 268)
@@ -82,42 +85,40 @@ internal sealed class MosaicCatArt : Grid
             Fill = UiKit.Solid(0x211A26,76) });
         // Only the outer right-hand tuft is on the articulated joint; the base
         // stays rooted at the right haunch. Keep silhouette continuous at rest.
-        var coat = new Dictionary<char, GeometryGroup>();
-        var tail = new Dictionary<char, GeometryGroup>();
-        for (int y=0; y<Rows; y++)
-        {
-            var row = Sprite[y];
-            for (int x=0; x<row.Length;)
-            {
-                char key = row[x];
-                int start=x++;
-                bool onTail = start >= 23 && y >= 11 && y <= 18;
-                while (x<row.Length && row[x]==key &&
-                       (x >= 23 && y >= 11 && y <= 18)==onTail) x++;
-                if (!Palette.ContainsKey(key)) continue;
-                var groups=onTail?tail:coat;
-                if (!groups.TryGetValue(key,out var g)) groups[key]=g=new GeometryGroup();
-                g.Children.Add(new RectangleGeometry { Rect = new Rect(start,y,x-start+.015,1.015) });
-            }
-        }
-        AddPaint(_joint,coat);
-        AddPaint(_tail,tail); _joint.Children.Add(_tail);
+        var (coat,tail)=_paint??=BuildPaint();
+        _joint.Children.Add(new Image{Source=coat,Stretch=Stretch.Fill,Width=Columns,Height=Rows});
+        _tail.Children.Add(new Image{Source=tail,Stretch=Stretch.Fill,Width=Columns,Height=Rows});
+        _joint.Children.Add(_tail);
         foreach (var x in new[] { 9,16 })
         {
             Lid(x,10,Palette['M']); Lid(x,11,Palette['O']);
         }
-        _lids.Visibility = Visibility.Collapsed;
+        _lidVisual=ElementCompositionPreview.GetElementVisual(_lids);_lidVisual.Opacity=0;
         _joint.Children.Add(_lids);
         stage.Children.Add(_joint);
         Children.Add(new Viewbox { Stretch = Stretch.Uniform, Child=stage, Margin=new Thickness(1) });
         Unloaded += (_,_) => StopPose();
     }
-    private static void AddPaint(Grid target, Dictionary<char,GeometryGroup> groups)
+    // Geometry cannot have two parents. Immutable bitmap sources CAN be shared by
+    // compact, expanded and stacked cats on the same UI dispatcher; visuals cannot.
+    [ThreadStatic] private static (WriteableBitmap Coat,WriteableBitmap Tail)? _paint;
+    private static (WriteableBitmap Coat,WriteableBitmap Tail) BuildPaint()
     {
-        var layer = new Canvas { Width=Columns, Height=Rows };
-        foreach (var (key,geometry) in groups)
-            layer.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data=geometry, Fill=new SolidColorBrush(Palette[key]) });
-        target.Children.Add(layer);
+        const int scale=12;const int stride=Columns*scale*4;
+        var coat=new byte[stride*Rows*scale];var tail=new byte[coat.Length];
+        for(int y=0;y<Rows;y++)for(int x=0;x<Sprite[y].Length;x++) {
+            if(!Palette.TryGetValue(Sprite[y][x],out var c))continue;
+            var dst=x>=23 && y>=11 && y<=18?tail:coat;
+            for(int dy=0;dy<scale;dy++){
+                int pos=(y*scale+dy)*stride+x*scale*4;
+                for(int dx=0;dx<scale;dx++){dst[pos++]=c.B;dst[pos++]=c.G;dst[pos++]=c.R;dst[pos++]=255;}
+            }
+        }
+        static WriteableBitmap Texture(byte[] data){
+            var bmp=new WriteableBitmap(Columns*scale,Rows*scale);
+            using var pixels=bmp.PixelBuffer.AsStream();pixels.Write(data);bmp.Invalidate();return bmp;
+        }
+        return (Texture(coat),Texture(tail));
     }
     private void Lid(int x,int y,Color c)
     {
@@ -127,7 +128,7 @@ internal sealed class MosaicCatArt : Grid
     public void SetEyesClosed(bool closed)
     {
         if (_closed == closed) return;
-        _closed=closed; _lids.Visibility=closed ? Visibility.Visible : Visibility.Collapsed;
+        _closed=closed; _lidVisual.Opacity=closed?1:0;
     }
     private readonly record struct Beat(float Time,float Height,float Angle,float Stretch);
     private sealed record Gesture(int Milliseconds,float TailSwing,Beat[] Beats);

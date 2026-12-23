@@ -849,6 +849,43 @@ internal sealed class PetWidgetView : WidgetFace
 /// <summary>Big pet card shown inside the host's existing expanded overlay: stats and full care controls.</summary>
 internal sealed class PetBigWidgetView : WidgetFace
 {
+    // A pet has four native progress templates and multiple action buttons.
+    // Reserve their final space immediately; attach one native subtree per tick
+    // after the first layout instead of rasterising all templates on one frame.
+    private readonly Queue<(Panel Parent, UIElement Child)> _pendingDetails = new();
+    private DispatcherTimer? _detailTimer;
+    private void PreviewSlot(Panel parent, UIElement content, double height)
+    {
+        var slot = new Grid { MinHeight = height };
+        parent.Children.Add(slot);
+        _pendingDetails.Enqueue((slot, content));
+    }
+
+    private void DetailsLoaded(object sender, RoutedEventArgs args)
+    {
+        if (IsDisposed || _pendingDetails.Count == 0) return;
+        _detailTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(22) };
+        _detailTimer.Tick -= DetailTick;
+        _detailTimer.Tick += DetailTick;
+        _detailTimer.Start();
+    }
+
+    private void DetailsUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (_detailTimer is null) return;
+        _detailTimer.Stop();
+        _detailTimer.Tick -= DetailTick;
+        _detailTimer = null;
+    }
+
+    private void DetailTick(object? sender, object args)
+    {
+        if (IsLoaded && !IsDisposed && _pendingDetails.TryDequeue(out var part))
+            part.Parent.Children.Add(part.Child);
+        if (!IsLoaded || IsDisposed || _pendingDetails.Count == 0)
+            DetailsUnloaded(this, null!);
+    }
+
     private readonly PetSpeciesRegistry _registry = PetSpeciesRegistry.CreateDefault();
     private readonly MosaicCatArt _catArt = new(240, 218)
     {
@@ -894,6 +931,8 @@ internal sealed class PetBigWidgetView : WidgetFace
         Tag = "widget:motion";
         _catArt.Tag = "widget:shared:cat";
         UiKit.SetAutomationId(this, "PetCardBig");
+        Loaded += DetailsLoaded;
+        Unloaded += DetailsUnloaded;
         _species = _registry.All.FirstOrDefault();
 
         _fxEmoji = new TextBlock
@@ -967,9 +1006,9 @@ internal sealed class PetBigWidgetView : WidgetFace
         header.Children.Add(headerRight);
 
         var stats = new StackPanel { Spacing = 5 };
-        stats.Children.Add(BuildBigStat("生命", Color.FromArgb(255, 0xFF, 0x7A, 0x8E), out _healthBar, out _healthValue));
-        stats.Children.Add(BuildBigStat("饱食度", Color.FromArgb(255, 0xFF, 0xC6, 0x6D), out _satietyBar, out _satietyValue));
-        stats.Children.Add(BuildBigStat("心情", Color.FromArgb(255, 0x7A, 0xD9, 0xC8), out _moodBar, out _moodValue));
+        PreviewSlot(stats, BuildBigStat("生命", Color.FromArgb(255, 0xFF, 0x7A, 0x8E), out _healthBar, out _healthValue), 24);
+        PreviewSlot(stats, BuildBigStat("饱食度", Color.FromArgb(255, 0xFF, 0xC6, 0x6D), out _satietyBar, out _satietyValue), 24);
+        PreviewSlot(stats, BuildBigStat("心情", Color.FromArgb(255, 0x7A, 0xD9, 0xC8), out _moodBar, out _moodValue), 24);
 
         _xpBar = new ProgressBar
         {
@@ -980,7 +1019,7 @@ internal sealed class PetBigWidgetView : WidgetFace
         _xpText = new TextBlock { Text = "成长经验", FontSize = 11, Foreground = UiKit.SecondaryText };
         var xpStack = new StackPanel { Spacing = 4 };
         xpStack.Children.Add(_xpText);
-        xpStack.Children.Add(_xpBar);
+        PreviewSlot(xpStack, _xpBar, 6);
 
         var actions = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -991,7 +1030,7 @@ internal sealed class PetBigWidgetView : WidgetFace
             var list = _species.Actions;
             for (var i = 0; i < list.Count; i++)
             {
-                if (i % 3 == 0) actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                if (i % 3 == 0) actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 33 });
                 var action = list[i];
                 var button = new Button
                 {
@@ -1022,7 +1061,7 @@ internal sealed class PetBigWidgetView : WidgetFace
                 button.Click += async (_, _) => await PerformAsync(action);
                 Grid.SetRow(button, i / 3);
                 Grid.SetColumn(button, i % 3);
-                actions.Children.Add(button);
+                _pendingDetails.Enqueue((actions, button));
             }
         }
 
@@ -1047,7 +1086,7 @@ internal sealed class PetBigWidgetView : WidgetFace
         right.Children.Add(stats);
         right.Children.Add(xpStack);
         right.Children.Add(actions);
-        right.Children.Add(_buySnackButton);
+        PreviewSlot(right, _buySnackButton, 32);
 
         _layout.ColumnDefinitions.Add(new ColumnDefinition());
         _layout.ColumnDefinitions.Add(new ColumnDefinition());

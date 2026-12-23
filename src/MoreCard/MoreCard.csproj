@@ -10,7 +10,7 @@
     <AssemblyName>Tubatools.MoreCard</AssemblyName>
     <RootNamespace>MoreCard</RootNamespace>
     <PackageId>Tubatools.MoreCard</PackageId>
-    <Version>1.3.2</Version>
+    <Version>1.3.4</Version>
     <Authors>luolan</Authors>
     <RepositoryUrl>https://github.com/luolangaga/tubatools-morecard</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="assets/widgets/*.png"><LogicalName>MoreCard.Brand.%(Filename)%(Extension)</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="Ui/Art/VinylSurface.png" LogicalName="MoreCard.VinylSurface" />
     <EmbeddedResource Include="Core/Weather/Data/city-search.tsv.gz" LogicalName="MoreCard.GeoNamesSearch" />
     <EmbeddedResource Include="Core/Weather/Data/cities.tsv.gz" LogicalName="MoreCard.GeoNamesCities" />

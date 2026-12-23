@@ -18,24 +18,13 @@ internal sealed class DaysCountdownCard : EverydayCard
     private readonly TextBlock _calendarMonth = Label("", 10, true);
     private readonly TextBlock _calendarDay = Label("", 23, true);
     private readonly FrameworkElement _calendarIcon = CardBrand.Mark("days-countdown-card",32);
-    private readonly TextBox _titleInput = new()
-    {
-        Header = "目标名称",
-        PlaceholderText = "例如：毕业典礼",
-        MaxLength = DaysCountdownStore.TitleLimit,
-        MinWidth = 0,
-    };
-    private readonly CalendarDatePicker _dateInput = new()
-    {
-        Header = "目标日期",
-        PlaceholderText = "选择日期",
-        DateFormat = "{year.full} 年 {month.integer} 月 {day.integer} 日",
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        MinWidth = 0,
-    };
-    private readonly Button _save = ActionButton("保存", "MoreCardDaysSave", "保存倒计日");
-    private readonly Button _clear = ActionButton("清除", "MoreCardDaysClear", "清除倒计日");
-    private readonly TextBlock _feedback = Label("", 12, secondary: true);
+    // Editing widgets exist only in expanded mode. A compact date badge must not
+    // instantiate a CalendarDatePicker (and its controls metadata) during launcher startup.
+    private TextBox _titleInput = null!;
+    private CalendarDatePicker _dateInput = null!;
+    private Button _save = null!;
+    private Button _clear = null!;
+    private TextBlock _feedback = null!;
     private readonly Button? _edit;
     private readonly Border _badgeFrame;
     private DaysCountdownState _state = new();
@@ -125,6 +114,25 @@ internal sealed class DaysCountdownCard : EverydayCard
 
     private void BuildEditor()
     {
+        _titleInput = new TextBox()
+        {
+            Header = "目标名称",
+            PlaceholderText = "例如：毕业典礼",
+            MaxLength = DaysCountdownStore.TitleLimit,
+            MinWidth = 0,
+        };
+        _dateInput = new CalendarDatePicker()
+        {
+            Header = "目标日期",
+            PlaceholderText = "选择日期",
+            DateFormat = "{year.full} 年 {month.integer} 月 {day.integer} 日",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MinWidth = 0,
+        };
+        _save = ActionButton("保存", "MoreCardDaysSave", "保存倒计日");
+        _clear = ActionButton("清除", "MoreCardDaysClear", "清除倒计日");
+        _feedback = Label("", 12, secondary: true);
+
         UiKit.SetAutomationId(_titleInput, "MoreCardDaysTitleInput");
         UiKit.SetAutomationId(_dateInput, "MoreCardDaysTargetDate");
         UiKit.SetAutomationId(_feedback, "MoreCardDaysSaveStatus");
@@ -178,6 +186,7 @@ internal sealed class DaysCountdownCard : EverydayCard
 
     private void UpdateActions()
     {
+        if(!ExpandedMode) return;
         _save.IsEnabled = !_saving && _dateInput.Date.HasValue && _draftChanged;
         _clear.IsEnabled = !_saving && _state.TargetDate.HasValue;
         _titleInput.IsEnabled = _loaded && !_saving;
@@ -230,7 +239,8 @@ internal sealed class DaysCountdownCard : EverydayCard
     protected override async Task RefreshDataAsync(bool firstLoad)
     {
         if (_saving) return;
-        var stamp = _store.Stamp;
+        var stamp = await Task.Run(() => _store.Stamp);
+        if (!IsActive || IsDisposed || _saving) return;
         var changed = stamp != _stamp;
         if (changed)
         {

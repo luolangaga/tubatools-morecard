@@ -11,7 +11,7 @@ internal static class CardArtwork
     public static FrameworkElement Fish(bool expanded)
     {
         // Original vector art: a lacquered wooden fish, carved mouth and an angled mallet.
-        var art = (FrameworkElement)XamlReader.Load("""
+        var art = CachedWidgetArt.Create("fish","""
             <Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="174" Height="119" IsHitTestVisible="False">
               <Ellipse Canvas.Left="22" Canvas.Top="97" Width="122" Height="13" Fill="#24432922"/>
               <Path Data="M 26,66 C 27,44 51,31 80,32 C 111,31 137,46 145,65 C 156,88 135,103 107,103 L 64,103 C 37,103 20,91 26,66 Z" Stroke="#A8482A" StrokeThickness="1.4">
@@ -61,6 +61,6 @@ internal static class CardArtwork
         var drops = rain
             ? "<Path Data='M 44,72 L 40,81 M 58,72 L 54,81 M 72,72 L 68,81' Stroke='#418EF2' StrokeThickness='3.5' StrokeStartLineCap='Round' StrokeEndLineCap='Round'/>"
             : snow ? "<Ellipse Canvas.Left='41' Canvas.Top='73' Width='5' Height='5' Fill='#83B4F2'/><Ellipse Canvas.Left='54' Canvas.Top='78' Width='5' Height='5' Fill='#83B4F2'/><Ellipse Canvas.Left='68' Canvas.Top='73' Width='5' Height='5' Fill='#83B4F2'/>" : "";
-        return (FrameworkElement)XamlReader.Load($"<Canvas xmlns='{Ns}' Width='110' Height='89' IsHitTestVisible='False'>{sun}{cloud}{drops}</Canvas>");
+        return CachedWidgetArt.Create($"weather-{isSun}-{day}-{rain}-{snow}-{code is 0}",$"<Canvas xmlns='{Ns}' Width='110' Height='89' IsHitTestVisible='False'>{sun}{cloud}{drops}</Canvas>");
     }
 }

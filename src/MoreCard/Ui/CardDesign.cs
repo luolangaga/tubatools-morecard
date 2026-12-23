@@ -42,7 +42,7 @@ internal static class CardDesign
 
     internal static Grid PetStage()
     {
-        var art = (Grid)XamlReader.Load("""
+        var art = (Grid)CachedWidgetArt.Create("pet-stage","""
             <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" IsHitTestVisible="False" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
               <Viewbox Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Stretch">
                 <Canvas Width="166" Height="116">
@@ -59,10 +59,13 @@ internal static class CardDesign
     }
 
     // Short, staggered section settle. No frame callback or layout property animation.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement,object> Entered=new();
+    private static readonly object AnimationMarker=new();
     internal static void Enter(FrameworkElement element, int order)
     {
-        if (!Motion || !element.IsLoaded) return;
+        if (!Motion || !element.IsLoaded || element.Visibility != Visibility.Visible) return;
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        Entered.GetValue(element,static _=>AnimationMarker);
         var v = ElementCompositionPreview.GetElementVisual(element);
         var c = v.Compositor;
         var easing = c.CreateCubicBezierEasingFunction(new(.16f,1),new(.3f,1));
@@ -79,6 +82,7 @@ internal static class CardDesign
     }
     internal static void ResetEnter(FrameworkElement element)
     {
+        if (!Entered.Remove(element)) return;
         var v = ElementCompositionPreview.GetElementVisual(element);
         v.StopAnimation("Translation"); v.StopAnimation("Opacity");
         v.Properties.InsertVector3("Translation", Vector3.Zero);

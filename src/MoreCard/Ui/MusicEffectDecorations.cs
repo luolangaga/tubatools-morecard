@@ -105,37 +105,53 @@ internal sealed class MusicRippleLayer : Canvas
 internal sealed class MusicLevelBars : Grid
 {
     private readonly float[] _levels;
-    private readonly SolidColorBrush[] _inks;
-    private readonly Visual[] _bars;
-    public MusicLevelBars(int count, bool expanded)
+    private CompositionColorBrush[] _inks=[];
+    private Visual[] _bars=[];
+    private readonly bool _expanded;
+    private ContainerVisual? _rail;
+    private CompositionRoundedRectangleGeometry? _geometry;
+    private (Windows.UI.Color Pigment,bool Light,bool Contrast)? _palette;
+    public MusicLevelBars(int count,bool expanded)
     {
-        // Keep the audio's actual band count; interpolate only its visual envelope.
-        // Thin reeds stay legible behind controls instead of becoming 16 opaque tiles.
-        count = expanded ? 48 : 30;
-        Height = expanded ? 51 : 29; VerticalAlignment = VerticalAlignment.Bottom;
-        ColumnSpacing=expanded?3:2; Opacity=expanded?.35:.32;
-        IsHitTestVisible=false; Visibility=Visibility.Collapsed;
-        _levels=new float[count]; _bars=new Visual[count]; _inks=new SolidColorBrush[count];
-        for (int i=0;i<count;i++)
-        {
-            ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
-            _inks[i]=UiKit.Solid(0x8877D9);
-            var bar=new Rectangle { Fill=_inks[i],RadiusX=2,RadiusY=2 };
-            SetColumn(bar,i); Children.Add(bar);
-            var v=ElementCompositionPreview.GetElementVisual(bar);
-            v.Scale=new Vector3(1,0,1);
-            bar.SizeChanged+=(_,e)=> v.CenterPoint=new((float)e.NewSize.Width/2,(float)e.NewSize.Height,0);
-            // Retarget the compositor value instead of snapping between 40 Hz meter samples.
-            var interpolation=v.Compositor.CreateVector3KeyFrameAnimation();
-            interpolation.Target="Scale"; interpolation.Duration=TimeSpan.FromMilliseconds(48);
-            interpolation.InsertExpressionKeyFrame(1,"this.FinalValue");
-            var implicitSet=v.Compositor.CreateImplicitAnimationCollection();
-            implicitSet["Scale"]=interpolation; v.ImplicitAnimations=implicitSet;
-            _bars[i]=v;
-        }
+        _expanded=expanded;
+        _levels=new float[expanded?48:30];
+        Height=expanded?51:29; VerticalAlignment=VerticalAlignment.Bottom;
+        Opacity=expanded?.35:.32; IsHitTestVisible=false; Visibility=Visibility.Collapsed;
+        SizeChanged+=(_,_)=>ArrangeRail();
     }
-    internal void SetTint(Windows.UI.Color pigment,bool light,bool highContrast)
+    private void EnsureRail()
     {
+        if(_rail!=null)return;
+        var c=ElementCompositionPreview.GetElementVisual(this).Compositor;
+        _rail=c.CreateContainerVisual();
+        _geometry=c.CreateRoundedRectangleGeometry();
+        var interp=c.CreateVector3KeyFrameAnimation();interp.Target="Scale";interp.Duration=TimeSpan.FromMilliseconds(48);
+        interp.InsertExpressionKeyFrame(1,"this.FinalValue");var set=c.CreateImplicitAnimationCollection();set["Scale"]=interp;
+        var n=_levels.Length;_bars=new Visual[n];_inks=new CompositionColorBrush[n];
+        for(int i=0;i<n;i++){
+            _inks[i]=c.CreateColorBrush(UiKit.Color(0x8877D9));
+            var shape=c.CreateSpriteShape(_geometry);shape.FillBrush=_inks[i];
+            var v=c.CreateShapeVisual();v.Shapes.Add(shape);v.Scale=new(1,0,1);v.ImplicitAnimations=set;
+            _bars[i]=v;_rail.Children.InsertAtTop(v);
+        }
+        ElementCompositionPreview.SetElementChildVisual(this,_rail);
+        ArrangeRail();
+        if(_palette is {} p) PaintTint(p.Pigment,p.Light,p.Contrast);
+    }
+    private void ArrangeRail(){
+        if(_rail==null||_geometry==null)return;
+        float w=(float)ActualWidth,h=(float)ActualHeight;int n=_bars.Length;
+        if(w<=0||h<=0)return;
+        float step=w/n, gap=Math.Min(_expanded?3f:2f,step*.45f);
+        float bw=Math.Max(.2f,step-gap);_rail.Size=new(w,h);
+        _geometry.Size=new(bw,h);_geometry.CornerRadius=new(Math.Min(2f,bw*.5f),2);
+        for(int i=0;i<n;i++){var v=_bars[i];v.Size=new(bw,h);v.Offset=new(i*step+gap*.5f,0,0);v.CenterPoint=new(bw*.5f,h,0);}
+    }
+    internal void SetTint(Windows.UI.Color pigment,bool light,bool highContrast){
+        _palette=(pigment,light,highContrast);
+        if(_rail!=null)PaintTint(pigment,light,highContrast);
+    }
+    private void PaintTint(Windows.UI.Color pigment,bool light,bool highContrast){
         for(int i=0;i<_inks.Length;i++) {
             float t=.18f+.40f*i/Math.Max(1,_inks.Length-1);
             var ink=light?UiKit.Color(0x51439C):UiKit.Color(0xBCB5FF);
@@ -146,6 +162,11 @@ internal sealed class MusicLevelBars : Grid
     }
     public void Paint(ReadOnlySpan<float> readings)
     {
+        if(_rail==null){
+            bool signal=false;foreach(float v in readings){if(float.IsFinite(v)&&v>.012f){signal=true;break;}}
+            if(!signal)return;
+            EnsureRail();
+        }
         for (int i=0;i<_levels.Length;i++)
         {
             float s=0;
