@@ -1,0 +1,3 @@
+Derived from GeoNames cities15000, CC BY 4.0. Reduced to coordinates and name; selected a Chinese alternate when available. The separate city-search.tsv.gz index retains city names, aliases, countries, populations and coordinates for offline search. Build-CitySearch.ps1 regenerates it from the same source. https://www.geonames.org/ https://creativecommons.org/licenses/by/4.0/ https://download.geonames.org/export/dump/
+Source archive SHA256: 06983a085103c092e15be145473b553c245f45624865715d435ab2b5c5752ab4
+Chinese locations in the same mapped prefecture use the corresponding city label where possible.

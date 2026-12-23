@@ -4,12 +4,15 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Microsoft.UI;
 using Windows.Foundation;
+using System.Numerics;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Hosting;
 using Windows.UI;
 
 namespace MoreCard.Ui;
 
 /// <summary>
-/// Original 26×24 pixel mosaic kitten. Every cell is a tiny XAML rectangle, so it scales
+/// Original 26×24 pixel mosaic kitten. Palette runs share a few vector paths; it scales
 /// sharply with the window and does not need an image asset or external rendering service.
 /// </summary>
 internal sealed class MosaicCatArt : Grid
@@ -60,93 +63,123 @@ internal sealed class MosaicCatArt : Grid
         ['W'] = Colors.White
     };
 
-    private readonly Canvas _face = new() { Width = Columns, Height = Rows };
-    private readonly CompositeTransform _motion = new();
-    private bool? _eyesClosed;
-
+    private readonly Grid _joint = Plane();
+    private readonly Grid _tail = Plane();
+    private readonly Canvas _lids = new() { Width = Columns, Height = Rows };
+    private bool _closed;
+    private string? _motion;
+    private static Grid Plane() => new() { Width = Columns, Height = Rows, IsHitTestVisible = false };
     public MosaicCatArt(double width = 292, double height = 268)
     {
-        Width = width;
-        Height = height;
+        Width = width; Height = height;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;
-        RenderTransformOrigin = new Point(0.5, 0.95);
-        RenderTransform = _motion;
         IsHitTestVisible = false;
-
-        var stage = new Grid { Width = Columns, Height = Rows, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-
-        // A subtle stepped shadow made of the same mosaic cells keeps the silhouette grounded.
-        var shadow = new Canvas { Width = Columns, Height = Rows, Opacity = 0.42 };
-        for (var x = 5; x <= 20; x++)
-            AddCell(shadow, x, 23, 1.05, 1.05, Color.FromArgb(255, 22, 18, 34));
-        for (var x = 7; x <= 18; x++)
-            AddCell(shadow, x, 22, 1.05, 1.05, Color.FromArgb(255, 22, 18, 34));
-        stage.Children.Add(shadow);
-
-        var body = new Canvas { Width = Columns, Height = Rows };
-        for (var row = 0; row < Sprite.Length; row++)
+        var stage = Plane();
+        stage.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse {
+            Width = 16, Height = 1.4, Margin = new Thickness(0,0,0,.4),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Fill = UiKit.Solid(0x211A26,76) });
+        // Only the outer right-hand tuft is on the articulated joint; the base
+        // stays rooted at the right haunch. Keep silhouette continuous at rest.
+        var coat = new Dictionary<char, GeometryGroup>();
+        var tail = new Dictionary<char, GeometryGroup>();
+        for (int y=0; y<Rows; y++)
         {
-            for (var col = 0; col < Sprite[row].Length; col++)
+            var row = Sprite[y];
+            for (int x=0; x<row.Length;)
             {
-                var key = Sprite[row][col];
-                if (key == '.' || !Palette.TryGetValue(key, out var color)) continue;
-                AddCell(body, col, row, 1.018, 1.018, color);
+                char key = row[x];
+                int start=x++;
+                bool onTail = start >= 23 && y >= 11 && y <= 18;
+                while (x<row.Length && row[x]==key &&
+                       (x >= 23 && y >= 11 && y <= 18)==onTail) x++;
+                if (!Palette.ContainsKey(key)) continue;
+                var groups=onTail?tail:coat;
+                if (!groups.TryGetValue(key,out var g)) groups[key]=g=new GeometryGroup();
+                g.Children.Add(new RectangleGeometry { Rect = new Rect(start,y,x-start+.015,1.015) });
             }
         }
-        stage.Children.Add(body);
-        stage.Children.Add(_face);
-
-        Children.Add(new Viewbox
+        AddPaint(_joint,coat);
+        AddPaint(_tail,tail); _joint.Children.Add(_tail);
+        foreach (var x in new[] { 9,16 })
         {
-            Stretch = Stretch.Uniform,
-            Child = stage,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(1)
-        });
-        SetEyesClosed(false);
+            Lid(x,10,Palette['M']); Lid(x,11,Palette['O']);
+        }
+        _lids.Visibility = Visibility.Collapsed;
+        _joint.Children.Add(_lids);
+        stage.Children.Add(_joint);
+        Children.Add(new Viewbox { Stretch = Stretch.Uniform, Child=stage, Margin=new Thickness(1) });
+        Unloaded += (_,_) => StopPose();
     }
-
-    private static void AddCell(Canvas canvas, int column, int row, double width, double height, Color color)
+    private static void AddPaint(Grid target, Dictionary<char,GeometryGroup> groups)
     {
-        var rect = new Rectangle
-        {
-            Width = width,
-            Height = height,
-            Fill = new SolidColorBrush(color),
-            RadiusX = 0.045,
-            RadiusY = 0.045
-        };
-        Canvas.SetLeft(rect, column);
-        Canvas.SetTop(rect, row);
-        canvas.Children.Add(rect);
+        var layer = new Canvas { Width=Columns, Height=Rows };
+        foreach (var (key,geometry) in groups)
+            layer.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data=geometry, Fill=new SolidColorBrush(Palette[key]) });
+        target.Children.Add(layer);
     }
-
+    private void Lid(int x,int y,Color c)
+    {
+        var r = new Rectangle { Width=2.02,Height=1.02,Fill=new SolidColorBrush(c) };
+        Canvas.SetLeft(r,x); Canvas.SetTop(r,y); _lids.Children.Add(r);
+    }
     public void SetEyesClosed(bool closed)
     {
-        if (_eyesClosed == closed) return;
-        _eyesClosed = closed;
-        _face.Children.Clear();
-        if (!closed) return;
-
-        // Replace the 2×2 eyes with two soft horizontal lid lines.
-        foreach (var start in new[] { 9, 16 })
-        {
-            for (var col = start; col <= start + 1; col++)
-            {
-                AddCell(_face, col, 10, 1.02, 1.02, Palette['M']);
-                AddCell(_face, col, 11, 1.02, 1.02, Palette['O']);
-            }
-        }
+        if (_closed == closed) return;
+        _closed=closed; _lids.Visibility=closed ? Visibility.Visible : Visibility.Collapsed;
     }
-
-    public void SetPose(double scaleX, double scaleY, double offsetX, double offsetY, double rotationDegrees)
+    private readonly record struct Beat(float Time,float Height,float Angle,float Stretch);
+    private sealed record Gesture(int Milliseconds,float TailSwing,Beat[] Beats);
+    private static readonly Dictionary<string,Gesture> Gestures = new()
     {
-        _motion.ScaleX = scaleX;
-        _motion.ScaleY = scaleY;
-        _motion.TranslateX = offsetX;
-        _motion.TranslateY = offsetY;
-        _motion.Rotation = rotationDegrees;
+        ["idle"]=new(3200,6,[new(0,0,0,0),new(.43f,-.19f,-.7f,.015f),new(.78f,.04f,.3f,-.004f),new(1,0,0,0)]),
+        ["watch"]=new(1600,10,[new(0,0,0,0),new(.3f,-.45f,-3,.024f),new(.72f,-.38f,-2.5f,.015f),new(1,0,0,0)]),
+        ["nap"]=new(2500,2,[new(0,.12f,1,-.015f),new(.48f,-.05f,1.5f,.014f),new(1,.12f,1,-.015f)]),
+        ["eat"]=new(610,5,[new(0,0,0,0),new(.32f,.37f,2,-.045f),new(.65f,-.17f,-1,.018f),new(1,0,0,0)]),
+        ["pet"]=new(850,9,[new(0,0,0,0),new(.4f,.16f,-3,-.053f),new(.7f,-.08f,.8f,.012f),new(1,0,0,0)]),
+        ["play"]=new(800,14,[new(0,0,0,0),new(.19f,.12f,-2,-.065f),new(.49f,-2.15f,4,.056f),new(.76f,.03f,0,-.047f),new(1,0,0,0)]),
+        ["work"]=new(690,7,[new(0,0,0,0),new(.27f,-.48f,4,.022f),new(.66f,.12f,-3,-.025f),new(1,0,0,0)]),
+        ["happy"]=new(720,12,[new(0,0,0,0),new(.18f,.1f,0,-.04f),new(.48f,-1.1f,-2,.035f),new(.78f,0,1,-.025f),new(1,0,0,0)]),
+        ["nope"]=new(460,2,[new(0,0,0,0),new(.2f,0,-3,0),new(.5f,0,3,0),new(.78f,0,-1,0),new(1,0,0,0)])
+    };
+
+    public void SetBehaviour(string mode)
+    {
+        if (!CardDesign.Motion || !IsLoaded) { if (_motion != null) StopPose(); return; }
+        if (_motion == mode) return;
+        _motion = mode;
+        var gesture=Gestures.GetValueOrDefault(mode,Gestures["idle"]);
+        ElementCompositionPreview.SetIsTranslationEnabled(_joint,true);
+        var v=ElementCompositionPreview.GetElementVisual(_joint);
+        var t=ElementCompositionPreview.GetElementVisual(_tail);
+        var c=v.Compositor;
+        var easing=c.CreateCubicBezierEasingFunction(new(.35f,0),new(.35f,1));
+        v.CenterPoint=new(13,22,0); t.CenterPoint=new(23,18,0);
+        var shift=c.CreateVector3KeyFrameAnimation(); var stretch=c.CreateVector3KeyFrameAnimation();
+        var angle=c.CreateScalarKeyFrameAnimation(); var wag=c.CreateScalarKeyFrameAnimation();
+        foreach(var b in gesture.Beats)
+        {
+            shift.InsertKeyFrame(b.Time,new Vector3(0,b.Height,0),easing);
+            stretch.InsertKeyFrame(b.Time,new Vector3(1-b.Stretch*.62f,1+b.Stretch,1),easing);
+            angle.InsertKeyFrame(b.Time,b.Angle,easing);
+        }
+        wag.InsertKeyFrame(0,0); wag.InsertKeyFrame(.37f,gesture.TailSwing,easing);
+        wag.InsertKeyFrame(.75f,-gesture.TailSwing*.55f,easing); wag.InsertKeyFrame(1,0,easing);
+        foreach(var a in new KeyFrameAnimation[]{shift,stretch,angle,wag}) {
+            a.IterationBehavior=AnimationIterationBehavior.Forever;
+            a.Duration=TimeSpan.FromMilliseconds(gesture.Milliseconds);
+        }
+        v.StartAnimation("Translation",shift); v.StartAnimation("Scale",stretch);
+        v.StartAnimation("RotationAngleInDegrees",angle); t.StartAnimation("RotationAngleInDegrees",wag);
+    }
+    public void StopPose()
+    {
+        if (_motion is null) return;
+        _motion=null;
+        var v=ElementCompositionPreview.GetElementVisual(_joint);var t=ElementCompositionPreview.GetElementVisual(_tail);
+        v.StopAnimation("Translation"); v.StopAnimation("Scale"); v.StopAnimation("RotationAngleInDegrees");
+        t.StopAnimation("RotationAngleInDegrees"); v.Properties.InsertVector3("Translation",Vector3.Zero);
+        v.Scale=Vector3.One; v.RotationAngleInDegrees=0; t.RotationAngleInDegrees=0; SetEyesClosed(false);
     }
 }

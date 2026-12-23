@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="780" viewBox="0 0 1160 780" role="img" aria-labelledby="title desc">
+<title id="title">MoreCard 九张图吧小组件示意</title>
+<desc id="desc">示例数据，包含正在播放谱条、天气、木鱼、倒计日、倒计时、待办、图片、视频和小猫。</desc>
+<defs>
+<linearGradient id="hero" x1="0%" x2="100%" y1="0%" y2="100%"><stop stop-color="#163758"/><stop offset="1" stop-color="#174d83"/></linearGradient>
+<linearGradient id="album" x2="1" y2="1"><stop stop-color="#efb3c8"/><stop offset="1" stop-color="#6079b1"/></linearGradient>
+<linearGradient id="snow" x2="0" y2="1"><stop stop-color="#a5cef3"/><stop offset="1" stop-color="#dcebf9"/></linearGradient>
+<linearGradient id="night" x2="1" y2="1"><stop stop-color="#343b77"/><stop offset="1" stop-color="#7d5285"/></linearGradient>
+<linearGradient id="bands" x2="0" y2="1"><stop stop-color="#268ae9" stop-opacity=".52"/><stop offset="1" stop-color="#79b8f5" stop-opacity=".14"/></linearGradient>
+</defs>
+<g font-family="Microsoft YaHei UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Segoe UI, sans-serif">
+<rect x="0" y="0" width="1160" height="780" rx="0" fill="#f2f7fc" stroke="none"/>
+<rect x="36" y="26" width="1088" height="143" rx="22" fill="url(#hero)" stroke="none"/>
+<text x="61" y="60" font-size="14" fill="#b4d8fb" font-weight="700">MORECARD   /   图吧工具箱 CE</text>
+<text x="59" y="108" font-size="32" fill="#ffffff" font-weight="700">九张小卡，把桌面变成随手用的工具</text>
+<text x="61" y="138" font-size="15" fill="#dfebf9" font-weight="400">正在播放  ·  日常效率  ·  桌面消遣</text>
+<rect x="971" y="82" width="125" height="38" rx="19" fill="#dceafe" stroke="none"/>
+<text x="992" y="106" font-size="15" fill="#17446d" font-weight="700">1.0.16  示意</text>
+<g transform="translate(36 186)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">01</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">正在播放</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<circle cx="58" cy="91" r="31" fill="url(#album)"/>
+<path d="M42 98q11-22 18 0q8-22 16 0" stroke="#fff" stroke-width="2.8" fill="none"/>
+<text x="105" y="87" font-size="23" fill="#152b43" font-weight="700">晚风来信</text>
+<text x="106" y="112" font-size="14" fill="#43536a" font-weight="400">示例专辑 · 正在播放</text>
+<rect x="24" y="140" width="14" height="13" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="43" y="134" width="14" height="19" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="62" y="121" width="14" height="32" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="81" y="127" width="14" height="26" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="100" y="137" width="14" height="16" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="119" y="118" width="14" height="35" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="138" y="122" width="14" height="31" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="157" y="130" width="14" height="23" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="176" y="116" width="14" height="37" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="195" y="124" width="14" height="29" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="214" y="141" width="14" height="12" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="233" y="129" width="14" height="24" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="252" y="120" width="14" height="33" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="271" y="137" width="14" height="16" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="290" y="130" width="14" height="23" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="309" y="140" width="14" height="13" rx="2" fill="url(#bands)" stroke="none"/>
+<rect x="152" y="119" width="42" height="35" rx="9" fill="#1266bd" stroke="none"/>
+<rect x="166" y="128" width="4" height="16" rx="1" fill="#fff" stroke="none"/>
+<rect x="175" y="128" width="4" height="16" rx="1" fill="#fff" stroke="none"/>
+<path d="M126 129l-10 7 10 7v-14zm91 0 10 7-10 7v-14z" fill="#284e74"/><path d="M113 128v16m118-16v16" stroke="#284e74" stroke-width="2"/>
+</g>
+<g transform="translate(407 186)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">02</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">天气</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<text x="24" y="79" font-size="16" fill="#284d74" font-weight="600">成都</text>
+<text x="21" y="131" font-size="54" fill="#143e65" font-weight="700">22°</text>
+<text x="24" y="154" font-size="14" fill="#43536a" font-weight="400">晴间多云</text>
+<circle cx="264" cy="101" r="21" fill="#f4c35a"/>
+<path d="M229 133c-16 0-16-22 1-24 3-15 25-18 33-5 15-1 22 9 18 19-2 7-9 10-17 10z" fill="#d7e9f8"/>
+<text x="274" y="154" font-size="12" fill="#59799b" font-weight="400">1 / 3</text>
+</g>
+<g transform="translate(778 186)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">03</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">电子木鱼</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<path d="M35 106c2-24 24-32 44-24c27 9 34 49 11 55c-18 9-56 1-55-31z" fill="#c67b4e"/><path d="M37 118c17-13 44-15 59-2m-53 12c13-6 27-7 44-8" fill="none" stroke="#794e36" stroke-width="3" stroke-linecap="round"/><path d="M90 91l26-27" stroke="#9c6549" stroke-width="8" stroke-linecap="round"/>
+<text x="134" y="86" font-size="14" fill="#43536a" font-weight="400">累计功德</text>
+<text x="132" y="128" font-size="40" fill="#213647" font-weight="700">1,203</text>
+<text x="135" y="152" font-size="13" fill="#985327" font-weight="600">+1  ·  连击</text>
+</g>
+<g transform="translate(36 380)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">04</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">倒计日</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<text x="24" y="82" font-size="17" fill="#345b83" font-weight="600">周末旅行</text>
+<text x="21" y="131" font-size="43" fill="#0f5cae" font-weight="700">12 天</text>
+<text x="24" y="153" font-size="13" fill="#43536a" font-weight="400">目标  2027/01/02</text>
+<rect x="249" y="79" width="65" height="64" rx="12" fill="#edf6fd" stroke="none"/>
+<text x="262" y="105" font-size="13" fill="#256fac" font-weight="600">1 月</text>
+<text x="262" y="131" font-size="23" fill="#214576" font-weight="700">02</text>
+</g>
+<g transform="translate(407 380)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">05</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">倒计时</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<text x="24" y="100" font-size="43" fill="#183b65" font-weight="700">08:24</text>
+<text x="187" y="93" font-size="13" fill="#1e65a3" font-weight="600">计时中</text>
+<rect x="25" y="114" width="295" height="5" rx="2" fill="#dce8f6" stroke="none"/>
+<rect x="25" y="114" width="125" height="5" rx="2" fill="#2281d1" stroke="none"/>
+<rect x="25" y="132" width="57" height="28" rx="7" fill="#e9f4ff" stroke="none"/>
+<text x="39" y="151" font-size="13" fill="#12538f" font-weight="600">暂停</text>
+<text x="101" y="151" font-size="13" fill="#43536a" font-weight="400">重置</text>
+</g>
+<g transform="translate(778 380)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">06</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">待办</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<text x="24" y="74" font-size="13" fill="#2467a7" font-weight="600">还剩 2 项</text>
+<rect x="24" y="87" width="17" height="17" rx="4" fill="#eef5fa" stroke="#abc5e3"/>
+<text x="51" y="101" font-size="15" fill="#43536a" font-weight="400">核对插件版本</text>
+<rect x="24" y="117" width="17" height="17" rx="4" fill="#eef5fa" stroke="#abc5e3"/>
+<text x="51" y="131" font-size="15" fill="#43536a" font-weight="400">整理桌面卡片</text>
+<text x="260" y="151" font-size="14" fill="#1d6ab2" font-weight="700">+ 添加</text>
+</g>
+<g transform="translate(36 574)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">07</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">图片卡片</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<rect x="19" y="53" width="308" height="108" rx="11" fill="url(#snow)" stroke="none"/>
+<circle cx="266" cy="78" r="13" fill="#f8e0a3"/>
+<path d="M19 146l80-68 48 31 36-19 87 57h57v14H19z" fill="#819ebf"/><path d="M19 148l68-41 55 31 59-29 65 43 61-17v26H19z" fill="#4c8192"/>
+<text x="34" y="149" font-size="12" fill="#ffffff" font-weight="600">示例图集</text>
+</g>
+<g transform="translate(407 574)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">08</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">视频卡片</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<rect x="19" y="53" width="308" height="108" rx="11" fill="#18324f" stroke="none"/>
+<path d="M19 137l77-56 76 39 56-29 99 44v26H19z" fill="#376183"/><path d="M19 151l61-32 62 21 76-26 109 40v7H19z" fill="#668ca4"/>
+<circle cx="172" cy="102" r="17" fill="#e2eef7"/>
+<path d="M167 93v18l13-9z" fill="#245275"/>
+<rect x="34" y="147" width="277" height="3" rx="1" fill="#c6d8eb" stroke="none"/>
+<rect x="34" y="147" width="94" height="3" rx="1" fill="#63b6ff" stroke="none"/>
+</g>
+<g transform="translate(778 574)">
+<rect x="0" y="0" width="346" height="178" rx="18" fill="#fff" stroke="#d9e6f3"/>
+<rect x="20" y="20" width="24" height="24" rx="7" fill="#e9f3ff" stroke="none"/>
+<text x="25" y="37" font-size="11" fill="#1766a4" font-weight="700">09</text>
+<text x="54" y="38" font-size="18" fill="#162a45" font-weight="700">马赛克小猫</text>
+<text x="303" y="37" font-size="19" fill="#778ca6" font-weight="700">···</text>
+<rect x="19" y="53" width="308" height="108" rx="11" fill="url(#night)" stroke="none"/>
+<rect x="138" y="69" width="8" height="8" fill="#ffab63"/>
+<rect x="186" y="69" width="8" height="8" fill="#ffab63"/>
+<rect x="138" y="77" width="8" height="8" fill="#ffab63"/>
+<rect x="146" y="77" width="8" height="8" fill="#ffab63"/>
+<rect x="178" y="77" width="8" height="8" fill="#ffab63"/>
+<rect x="186" y="77" width="8" height="8" fill="#ffab63"/>
+<rect x="138" y="85" width="8" height="8" fill="#ffab63"/>
+<rect x="146" y="85" width="8" height="8" fill="#ffab63"/>
+<rect x="154" y="85" width="8" height="8" fill="#ffab63"/>
+<rect x="162" y="85" width="8" height="8" fill="#ffab63"/>
+<rect x="170" y="85" width="8" height="8" fill="#ffab63"/>
+<rect x="178" y="85" width="8" height="8" fill="#ffab63"/>
+<rect x="186" y="85" width="8" height="8" fill="#ffab63"/>
+<rect x="130" y="93" width="8" height="8" fill="#ffab63"/>
+<rect x="138" y="93" width="8" height="8" fill="#ffab63"/>
+<rect x="146" y="93" width="8" height="8" fill="#ffab63"/>
+<rect x="154" y="93" width="8" height="8" fill="#ffab63"/>
+<rect x="162" y="93" width="8" height="8" fill="#ffab63"/>
+<rect x="170" y="93" width="8" height="8" fill="#ffab63"/>
+<rect x="178" y="93" width="8" height="8" fill="#ffab63"/>
+<rect x="186" y="93" width="8" height="8" fill="#ffab63"/>
+<rect x="194" y="93" width="8" height="8" fill="#ffdfb7"/>
+<rect x="130" y="101" width="8" height="8" fill="#ffab63"/>
+<rect x="138" y="101" width="8" height="8" fill="#3d2a49"/>
+<rect x="146" y="101" width="8" height="8" fill="#ffab63"/>
+<rect x="154" y="101" width="8" height="8" fill="#ffab63"/>
+<rect x="162" y="101" width="8" height="8" fill="#ffab63"/>
+<rect x="170" y="101" width="8" height="8" fill="#ffab63"/>
+<rect x="178" y="101" width="8" height="8" fill="#3d2a49"/>
+<rect x="186" y="101" width="8" height="8" fill="#ffab63"/>
+<rect x="194" y="101" width="8" height="8" fill="#ffdfb7"/>
+<rect x="130" y="109" width="8" height="8" fill="#ffab63"/>
+<rect x="138" y="109" width="8" height="8" fill="#ffdfb7"/>
+<rect x="146" y="109" width="8" height="8" fill="#ffdfb7"/>
+<rect x="154" y="109" width="8" height="8" fill="#ffdfb7"/>
+<rect x="162" y="109" width="8" height="8" fill="#ffdfb7"/>
+<rect x="170" y="109" width="8" height="8" fill="#ffdfb7"/>
+<rect x="178" y="109" width="8" height="8" fill="#ffdfb7"/>
+<rect x="186" y="109" width="8" height="8" fill="#ffdfb7"/>
+<rect x="194" y="109" width="8" height="8" fill="#ffdfb7"/>
+<rect x="130" y="117" width="8" height="8" fill="#ffab63"/>
+<rect x="138" y="117" width="8" height="8" fill="#ffdfb7"/>
+<rect x="146" y="117" width="8" height="8" fill="#ffdfb7"/>
+<rect x="154" y="117" width="8" height="8" fill="#ffdfb7"/>
+<rect x="162" y="117" width="8" height="8" fill="#ffdfb7"/>
+<rect x="170" y="117" width="8" height="8" fill="#ffdfb7"/>
+<rect x="178" y="117" width="8" height="8" fill="#ffdfb7"/>
+<rect x="186" y="117" width="8" height="8" fill="#ffdfb7"/>
+<rect x="194" y="117" width="8" height="8" fill="#ffab63"/>
+<rect x="138" y="125" width="8" height="8" fill="#ffab63"/>
+<rect x="146" y="125" width="8" height="8" fill="#ffab63"/>
+<rect x="154" y="125" width="8" height="8" fill="#ffdfb7"/>
+<rect x="162" y="125" width="8" height="8" fill="#ffdfb7"/>
+<rect x="170" y="125" width="8" height="8" fill="#ffdfb7"/>
+<rect x="178" y="125" width="8" height="8" fill="#ffab63"/>
+<rect x="186" y="125" width="8" height="8" fill="#ffab63"/>
+<rect x="146" y="133" width="8" height="8" fill="#ffdfb7"/>
+<rect x="154" y="133" width="8" height="8" fill="#ffdfb7"/>
+<rect x="162" y="133" width="8" height="8" fill="#ffdfb7"/>
+<rect x="170" y="133" width="8" height="8" fill="#ffdfb7"/>
+<rect x="178" y="133" width="8" height="8" fill="#ffdfb7"/>
+<rect x="186" y="133" width="8" height="8" fill="#ffdfb7"/>
+<text x="35" y="148" font-size="12" fill="#ffe0eb" font-weight="600">生命 100  ·  心情 86</text>
+</g>
+</g></svg>

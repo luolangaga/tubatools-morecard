@@ -50,7 +50,7 @@ internal abstract class WidgetFace : Grid, IPluginWidgetView
 
     private bool _requested;
     object IPluginWidgetView.Content => this;
-    public Task PopulateMenuAsync(object menu) => this is ImageWidgetView or VideoWidgetView
+    public virtual Task PopulateMenuAsync(object menu) => this is ImageWidgetView or VideoWidgetView
         ? new WidgetMenu(DataDir).PopulateAsync(this, (MenuFlyout)menu, this is ImageWidgetView ? "image" : "video")
         : Task.CompletedTask;
 
@@ -70,12 +70,14 @@ internal abstract class WidgetFace : Grid, IPluginWidgetView
         {
             WidgetTimer.Stop();
             _clock.Stop();
+            if (this is EverydayCard sections) sections.TransitionSections(false);
             OnDeactivated();
             return;
         }
         _clock.Start();
         WidgetTimer.Start();
         OnActivated();
+        if (this is EverydayCard detail) detail.TransitionSections(true);
         _lastRefresh = DateTimeOffset.UtcNow;
         _ = RefreshAsync(firstLoad: true);
     }
@@ -111,7 +113,9 @@ internal abstract class WidgetFace : Grid, IPluginWidgetView
     protected virtual void OnDeactivated() { }
     protected virtual void DisposeCore() { }
 
-    protected static long FileStamp(string path)
+    protected static Task<long> FileStampAsync(string path) => Task.Run(() => FileStamp(path));
+
+    private static long FileStamp(string path)
     {
         try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0; }
         catch { return 0; }
@@ -125,11 +129,11 @@ internal abstract class WidgetFace : Grid, IPluginWidgetView
         Margin = new Thickness(14, 4, 14, 4)
     };
 
-    protected static TextBlock EmptyGlyph(string glyph) => new()
+    protected static FontIcon EmptyGlyph(string glyph) => new()
     {
-        Text = glyph, FontSize = 36, TextAlignment = TextAlignment.Center,
+        Glyph = glyph, FontSize = 26,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Foreground = UiKit.TertiaryText
+        Foreground = UiKit.SecondaryText, IsHitTestVisible = false
     };
 
     protected static BitmapImage? TryBitmap(string path)
@@ -218,7 +222,7 @@ internal sealed class ImageWidgetView : WidgetFace
 
     protected override async Task RefreshDataAsync(bool firstLoad)
     {
-        var stamp = FileStamp(Path.Combine(DataDir, "library.json"));
+        var stamp = await FileStampAsync(Path.Combine(DataDir, "library.json"));
         if (!firstLoad && stamp == _libraryStamp) return;
         var store = new MediaLibraryStore(DataDir);
         var state = await store.LoadAsync();
@@ -257,16 +261,16 @@ internal sealed class ImageWidgetView : WidgetFace
         if (_slides.Count == 0)
         {
             if (ExpandedMode)
-                _grid.Children.Add(EmptyText("还没有图片或 GIF\n关闭大卡后，在图片小卡上右键导入（可多选）。"));
+                _grid.Children.Add(CardBrand.EmptyMedia("image-card","还没有图片或 GIF\n关闭大卡后，在图片小卡上右键导入（可多选）。"));
             else
-                _grid.Children.Add(EmptyGlyph("🖼"));
+                _grid.Children.Add(CardBrand.EmptyMedia("image-card",null));
             return;
         }
         try
         {
-            var fallback = ExpandedMode
-                ? EmptyText("图片预览不可用，请在小卡上右键重新导入。")
-                : EmptyGlyph("🖼");
+            FrameworkElement fallback = ExpandedMode
+                ? CardBrand.EmptyMedia("image-card","图片预览不可用，请在小卡上右键重新导入。")
+                : CardBrand.EmptyMedia("image-card",null);
             _grid.Children.Add(fallback);
             var first = CreateImage(_slides[0], 1);
             if (first is null) return;
@@ -279,7 +283,7 @@ internal sealed class ImageWidgetView : WidgetFace
         catch
         {
             _grid.Children.Clear();
-            _grid.Children.Add(EmptyGlyph("🖼"));
+            _grid.Children.Add(CardBrand.EmptyMedia("image-card",null));
         }
     }
 
@@ -326,6 +330,14 @@ internal sealed class ImageWidgetView : WidgetFace
         var old = _frontImage;
         _grid.Children.Add(incoming);
 
+        if (!CardDesign.Motion)
+        {
+            if (old is not null) _grid.Children.Remove(old);
+            _frontImage = incoming; _slideIndex = nextIndex;
+            incoming.Opacity = 1;
+            UiKit.SetAutomationId(incoming, ExpandedMode ? "ImageCardBigImage" : "ImageCardPreview");
+            return;
+        }
         var version = ++_transitionVersion;
         _transitioning = true;
         var width = _grid.ActualWidth > 0 ? _grid.ActualWidth : 300;
@@ -472,7 +484,7 @@ internal sealed class ImageWidgetView : WidgetFace
     private void SnapBack()
     {
         if (_frontImage is null || _frontImage.RenderTransform is not CompositeTransform transform) return;
-        if (Math.Abs(transform.TranslateX) < 0.1)
+        if (!CardDesign.Motion || Math.Abs(transform.TranslateX) < 0.1)
         {
             transform.TranslateX = 0;
             return;
@@ -568,7 +580,7 @@ internal sealed class VideoWidgetView : WidgetFace
 
     protected override async Task RefreshDataAsync(bool firstLoad)
     {
-        var stamp = FileStamp(Path.Combine(DataDir, "library.json"));
+        var stamp = await FileStampAsync(Path.Combine(DataDir, "library.json"));
         if (!firstLoad && stamp == _libraryStamp) return;
         var store = new MediaLibraryStore(DataDir);
         var state = await store.LoadAsync();
@@ -590,16 +602,16 @@ internal sealed class VideoWidgetView : WidgetFace
         if (card is null)
         {
             if (ExpandedMode)
-                _grid.Children.Add(EmptyText("还没有视频\n关闭大卡后，在视频小卡上右键导入。"));
+                _grid.Children.Add(CardBrand.EmptyMedia("video-card","还没有视频\n关闭大卡后，在视频小卡上右键导入。"));
             else
-                _grid.Children.Add(EmptyGlyph("🎞"));
+                _grid.Children.Add(CardBrand.EmptyMedia("video-card",null));
             return;
         }
         if (_failedCardId == card.Id)
         {
             _grid.Children.Add(ExpandedMode
-                ? EmptyText("无法解码这段视频。请换用 H.264 / AAC 编码的 MP4。")
-                : EmptyGlyph("🎞"));
+                ? CardBrand.EmptyMedia("video-card","无法解码这段视频。请换用 H.264 / AAC 编码的 MP4。")
+                : CardBrand.EmptyMedia("video-card",null));
             return;
         }
         try
@@ -628,13 +640,22 @@ internal sealed class VideoWidgetView : WidgetFace
             _player = player;
             _element = element;
             _grid.Children.Add(element);
+            if (CardDesign.Motion)
+            {
+                void RevealVideo(MediaPlayer sender, object args) => DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (IsActive && ReferenceEquals(_player, sender) && element.IsLoaded)
+                        CardBrand.MediaReveal(element);
+                });
+                player.MediaOpened += RevealVideo;
+            }
             SyncPlayback();
         }
         catch
         {
             ReleasePlayer();
             _grid.Children.Clear();
-            _grid.Children.Add(EmptyGlyph("🎞"));
+            _grid.Children.Add(CardBrand.EmptyMedia("video-card",null));
         }
     }
 
@@ -659,7 +680,7 @@ internal sealed class VideoWidgetView : WidgetFace
             if (id is not null) _failedCardId = id;
             ReleasePlayer();
             _grid.Children.Clear();
-            _grid.Children.Add(ExpandedMode ? EmptyText("无法解码这段视频。请换用 H.264 / AAC 编码的 MP4。") : EmptyGlyph("🎞"));
+            _grid.Children.Add(ExpandedMode ? CardBrand.EmptyMedia("video-card","无法解码这段视频。请换用 H.264 / AAC 编码的 MP4。") : CardBrand.EmptyMedia("video-card",null));
         });
     }
 
@@ -705,6 +726,8 @@ internal sealed class PetWidgetView : WidgetFace
     };
     private PetEngine? _engine;
     private long _petStamp = -1;
+    private bool _watching;
+    private double _nextStats;
     private readonly TextBlock _healthPreview;
     private readonly TextBlock _satietyPreview;
     private readonly TextBlock _moodPreview;
@@ -712,28 +735,28 @@ internal sealed class PetWidgetView : WidgetFace
 
     public PetWidgetView(string dataDirectory) : base(dataDirectory)
     {
+        WidgetTimer.Interval = TimeSpan.FromMilliseconds(200);
+        PointerEntered += (_,_) => { _watching=true; if (IsActive) _catArt.SetBehaviour("watch"); };
+        PointerExited += (_,_) => { _watching=false; if (IsActive) _catArt.SetBehaviour("idle"); };
         Tag = "widget:motion";
         UiKit.SetAutomationId(this, "PetCardWidget");
         UiKit.SetAutomationName(this, "马赛克小猫，点击打开并照顾它");
-        var host = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
+        var host = CardDesign.PetStage();
         host.Tag = "widget:shared:stage";
-        host.Background = UiKit.Gradient(
-            (0, Color.FromArgb(255, 0x24, 0x1F, 0x42)),
-            (0.5, Color.FromArgb(255, 0x4B, 0x32, 0x62)),
-            (1, Color.FromArgb(255, 0x8B, 0x50, 0x69)));
         _catArt.Tag = "widget:shared:cat";
         _healthPreview = PreviewValue("❤ 86", 0xFF8FA3);
         _satietyPreview = PreviewValue("🍗 82", 0xFFC266);
         _moodPreview = PreviewValue("😊 76", 0x74E0C1);
         _coinPreview = PreviewValue("🪙 40", 0xF7CF65);
         var previewRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        previewRow.Children.Add(CardBrand.Mark("pet-card",18));
         previewRow.Children.Add(_healthPreview);
         previewRow.Children.Add(_satietyPreview);
         previewRow.Children.Add(_moodPreview);
         previewRow.Children.Add(_coinPreview);
         var preview = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(160, 16, 14, 36)),
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(8, 4, 8, 4),
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -742,18 +765,35 @@ internal sealed class PetWidgetView : WidgetFace
             IsHitTestVisible = false,
             Child = previewRow
         };
-        var scene = new Grid();
+        var scene = new Grid { RowSpacing = 3 };
+        scene.RowDefinitions.Add(new RowDefinition());
+        scene.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRowSpan(host, 2);
         scene.Children.Add(host);
-        scene.Children.Add(_catArt);
-        scene.Children.Add(preview);
-        Children.Add(RoundedFrame(scene, 20));
+        scene.Children.Add(new Viewbox
+        {
+            Child = _catArt, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            Margin = new Thickness(5, 4, 5, 1),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        });
+        CardDesign.InkBadge(preview);
+        preview.Margin = new Thickness(6, 0, 6, 6);
+        preview.Padding = new Thickness(5, 3, 5, 3);
+        previewRow.Spacing = 4;
+        Grid.SetRow(preview, 1);
+        var statusLine = new Viewbox { Child=preview, Stretch=Stretch.Uniform,
+            StretchDirection=StretchDirection.DownOnly, HorizontalAlignment=HorizontalAlignment.Left };
+        Grid.SetRow(statusLine,1);
+        scene.Children.Add(statusLine);
+        Children.Add(RoundedFrame(scene, 8));
     }
 
-    private static TextBlock PreviewValue(string text, uint rgb) => new()
-    {
-        Text = text, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-        Foreground = UiKit.Solid(rgb), VerticalAlignment = VerticalAlignment.Center
-    };
+    private static TextBlock PreviewValue(string text, uint _) {
+        var value = new TextBlock { Text=text, FontSize=11, FontWeight=FontWeights.SemiBold };
+        CardDesign.Ink(value,"TextFillColorPrimaryBrush");
+        return value;
+    }
 
     private void UpdatePreview()
     {
@@ -772,12 +812,12 @@ internal sealed class PetWidgetView : WidgetFace
 
     protected override async Task RefreshDataAsync(bool firstLoad)
     {
-        var stamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        var stamp = await FileStampAsync(Path.Combine(DataDir, "pet.json"));
         if (!firstLoad && stamp == _petStamp) return;
         var now = DateTimeOffset.UtcNow;
         var loaded = await new PetSaveStore(DataDir).LoadAsync(_registry, now);
         if (IsDisposed || !IsActive) return;
-        _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        _petStamp = await FileStampAsync(Path.Combine(DataDir, "pet.json"));
         if (loaded.State is not null && _registry.TryGet(loaded.State.SpeciesId, out var species))
         {
             var engine = new PetEngine(species, loaded.State);
@@ -791,14 +831,18 @@ internal sealed class PetWidgetView : WidgetFace
         UpdatePreview();
     }
 
+    protected override void OnDeactivated() { _watching=false; _catArt.StopPose(); }
+
     protected override void OnWidgetTick(DateTimeOffset now, double seconds)
     {
-        if (_engine is not null) _engine.Advance(now);
-        UpdatePreview();
-        var phase = seconds % 4.4;
-        _catArt.SetEyesClosed(phase > 4.08 && phase < 4.2);
-        var idle = Math.Sin(seconds * 2.3);
-        _catArt.SetPose(1 + 0.007 * idle, 1 - 0.01 * idle, 0, 1.5 * idle, 0);
+        if (seconds >= _nextStats) {
+            _nextStats = seconds+1;
+            if (_engine is not null) _engine.Advance(now);
+            UpdatePreview();
+        }
+        var phase = seconds % 5.3;
+        _catArt.SetEyesClosed(CardDesign.Motion && phase > 4.92 && phase < 5.22);
+        _catArt.SetBehaviour(_watching ? "watch" : "idle");
     }
 }
 
@@ -812,6 +856,11 @@ internal sealed class PetBigWidgetView : WidgetFace
         VerticalAlignment = VerticalAlignment.Center
     };
     private readonly TextBlock _nameText;
+    private readonly Grid _layout = new();
+    private readonly Border _petStage;
+    private readonly Grid _petStageArt;
+    private readonly StackPanel _petControls;
+    private bool? _stacked;
     private readonly TextBlock _conditionText;
     private readonly TextBlock _messageText;
     private readonly TextBlock _xpText;
@@ -837,6 +886,7 @@ internal sealed class PetBigWidgetView : WidgetFace
     private string _mode = "idle";
     private double _modeUntil;
     private double _clockNow;
+    private double _nextStats;
     private DateTimeOffset _messageHoldUntil;
 
     public PetBigWidgetView(string dataDirectory) : base(dataDirectory, expandedMode: true)
@@ -865,22 +915,26 @@ internal sealed class PetBigWidgetView : WidgetFace
         _fxPanel.Children.Add(_fxEmoji);
         _fxPanel.Children.Add(_fxDelta);
         var stageGrid = new Grid { Margin = new Thickness(10) };
-        stageGrid.Children.Add(_catArt);
-        stageGrid.Children.Add(_fxPanel);
-        var stage = new Border
+        stageGrid.Children.Add(new Viewbox
         {
-            CornerRadius = new CornerRadius(20),
+            Child = _catArt, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            Margin = new Thickness(5), HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+        });
+        stageGrid.Children.Add(_fxPanel);
+        _petStageArt = stageGrid;
+        var stage = _petStage = new Border
+        {
+            CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
             Tag = "widget:shared:stage",
-            Background = UiKit.Gradient(
-                (0, Color.FromArgb(255, 0x24, 0x1F, 0x42)),
-                (0.5, Color.FromArgb(255, 0x4B, 0x32, 0x62)),
-                (1, Color.FromArgb(255, 0x8B, 0x50, 0x69))),
+            Child = CardDesign.PetStage(),
             IsHitTestVisible = false
         };
 
+        CardDesign.Section(stage);
         _nameText = new TextBlock
         {
-            Text = "马赛克", FontSize = 21, FontWeight = FontWeights.SemiBold,
+            Text = "马赛克", FontSize = 21, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = UiKit.PrimaryText, VerticalAlignment = VerticalAlignment.Center
         };
         _conditionText = new TextBlock
@@ -905,7 +959,7 @@ internal sealed class PetBigWidgetView : WidgetFace
         var header = new Grid { ColumnSpacing = 8 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(_nameText);
+        header.Children.Add(CardBrand.Leading(_nameText,"pet-card",28));
         var headerRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
         headerRight.Children.Add(_coinText);
         headerRight.Children.Add(_conditionText);
@@ -946,10 +1000,7 @@ internal sealed class PetBigWidgetView : WidgetFace
                     VerticalContentAlignment = VerticalAlignment.Center,
                     Padding = new Thickness(6, 4, 6, 4),
                     MinHeight = 33,
-                    CornerRadius = new CornerRadius(11),
-                    BorderThickness = new Thickness(1),
-                    Background = UiKit.CardBackground,
-                    BorderBrush = UiKit.CardStroke,
+                    CornerRadius = new CornerRadius(4),
                     Content = new StackPanel
                     {
                         Orientation = Orientation.Horizontal,
@@ -984,14 +1035,13 @@ internal sealed class PetBigWidgetView : WidgetFace
         {
             Content = _buySnackText, HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(8, 3, 8, 3),
-            MinHeight = 27, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
-            Background = UiKit.CardBackground, BorderBrush = UiKit.CardStroke
+            MinHeight = 32, CornerRadius = new CornerRadius(4)
         };
         UiKit.SetAutomationId(_buySnackButton, "PetBigBuySnack");
         UiKit.SetAutomationName(_buySnackButton, "花金币补货一条小鱼干");
         _buySnackButton.Click += async (_, _) => await BuySnackAsync();
 
-        var right = new StackPanel { Tag = "widget:reveal", Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var right = _petControls = new StackPanel { Tag = "widget:reveal", Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         right.Children.Add(header);
         right.Children.Add(_messageText);
         right.Children.Add(stats);
@@ -999,15 +1049,43 @@ internal sealed class PetBigWidgetView : WidgetFace
         right.Children.Add(actions);
         right.Children.Add(_buySnackButton);
 
-        var layout = new Grid { ColumnSpacing = 16, Padding = new Thickness(16, 12, 16, 12) };
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        layout.Children.Add(stage);
-        layout.Children.Add(stageGrid);
-        Grid.SetColumn(right, 1);
-        layout.Children.Add(right);
-        Children.Add(layout);
+        _layout.ColumnDefinitions.Add(new ColumnDefinition());
+        _layout.ColumnDefinitions.Add(new ColumnDefinition());
+        _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _layout.Children.Add(stage);
+        _layout.Children.Add(stageGrid);
+        _layout.Children.Add(right);
+        Children.Add(new ScrollViewer
+        {
+            Content = _layout,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollMode = ScrollMode.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
     }
+
+    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size availableSize)
+    {
+        var stack = double.IsFinite(availableSize.Width) && availableSize.Width < 480;
+        if (stack != _stacked)
+        {
+            _stacked = stack;
+            _layout.ColumnSpacing = stack ? 0 : 16;
+            _layout.RowSpacing = stack ? 12 : 0;
+            _layout.ColumnDefinitions[0].Width = new GridLength(stack ? 1 : .43, GridUnitType.Star);
+            _layout.ColumnDefinitions[1].Width = stack ? new GridLength(0) : new GridLength(.57, GridUnitType.Star);
+            _petStage.MinHeight = stack ? 150 : 235;
+            // Keep both transition tags discoverable by the host inside the scroll content.
+            _petStageArt.MaxHeight = stack ? 180 : double.PositiveInfinity;
+            Grid.SetColumn(_petControls, stack ? 0 : 1);
+            Grid.SetRow(_petControls, stack ? 1 : 0);
+        }
+        return base.MeasureOverride(availableSize);
+    }
+
 
     private static FrameworkElement BuildBigStat(string label, Color color, out ProgressBar bar, out TextBlock value)
     {
@@ -1042,12 +1120,12 @@ internal sealed class PetBigWidgetView : WidgetFace
 
     protected override async Task RefreshDataAsync(bool firstLoad)
     {
-        var stamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        var stamp = await FileStampAsync(Path.Combine(DataDir, "pet.json"));
         if (!firstLoad && stamp == _petStamp) return;
         var now = DateTimeOffset.UtcNow;
         var loaded = await new PetSaveStore(DataDir).LoadAsync(_registry, now);
         if (IsDisposed || !IsActive) return;
-        _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+        _petStamp = await FileStampAsync(Path.Combine(DataDir, "pet.json"));
         if (loaded.State is not null && _registry.TryGet(loaded.State.SpeciesId, out var species))
         {
             var engine = new PetEngine(species, loaded.State);
@@ -1105,7 +1183,7 @@ internal sealed class PetBigWidgetView : WidgetFace
             try
             {
                 await new PetSaveStore(DataDir).SaveAsync(outcome.State, CancellationToken.None);
-                _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+                _petStamp = await FileStampAsync(Path.Combine(DataDir, "pet.json"));
             }
             catch
             {
@@ -1144,7 +1222,7 @@ internal sealed class PetBigWidgetView : WidgetFace
         try
         {
             await new PetSaveStore(DataDir).SaveAsync(outcome.State, CancellationToken.None);
-            _petStamp = FileStamp(Path.Combine(DataDir, "pet.json"));
+            _petStamp = await FileStampAsync(Path.Combine(DataDir, "pet.json"));
         }
         catch
         {
@@ -1203,13 +1281,14 @@ internal sealed class PetBigWidgetView : WidgetFace
         _modeUntil = _clockNow + (_mode switch { "nap" => 4.2, "play" => 3.2, "pet" => 2.4, _ => 2.6 });
     }
 
+    protected override void OnDeactivated() { _catArt.StopPose(); _fxPanel.Opacity=0; _fxActive=false; }
+
     protected override void OnWidgetTick(DateTimeOffset now, double seconds)
     {
         _clockNow = seconds;
         if (_engine is null || _species is null) return;
-        _engine.Advance(now);
+        if (seconds >= _nextStats) { _nextStats=seconds+1; _engine.Advance(now); UpdateUi(now, showDefaultMessage:false); }
         if (_mode != "idle" && seconds >= _modeUntil) _mode = "idle";
-        UpdateUi(now, showDefaultMessage: false);
 
         var closed = _mode is not ("idle" or "nope");
         if (_mode == "idle")
@@ -1217,44 +1296,9 @@ internal sealed class PetBigWidgetView : WidgetFace
             var phase = seconds % 4.4;
             closed = phase > 4.08 && phase < 4.2;
         }
-        _catArt.SetEyesClosed(closed);
-        double sx = 1, sy = 1, tx = 0, ty = 0, rot = 0;
-        switch (_mode)
-        {
-            case "eat":
-                var chew = Math.Abs(Math.Sin(seconds * 14));
-                ty = -3 * chew; sy = 1 - 0.015 * chew; sx = 1 + 0.008 * chew;
-                break;
-            case "work":
-                rot = 12 * Math.Sin(seconds * 9);
-                ty = -Math.Abs(Math.Sin(seconds * 8)) * 10;
-                break;
-            case "nope":
-                tx = Math.Sin(seconds * 55) * 5;
-                rot = Math.Sin(seconds * 55) * 2;
-                break;
-            case "happy":
-                var happy = Math.Abs(Math.Sin(seconds * 6.2));
-                ty = -10 * happy; sy = 1 + 0.015 * happy; rot = 2.2 * Math.Sin(seconds * 3.1);
-                break;
-            case "play":
-                var jump = Math.Abs(Math.Sin(seconds * 6.6));
-                ty = -16 * jump; sx = 1 - 0.012 * jump; sy = 1 + 0.02 * jump; rot = 4.0 * Math.Sin(seconds * 3.3);
-                break;
-            case "pet":
-                var squish = Math.Sin(seconds * 3.4) * 0.5 + 0.5;
-                sx = 1 + 0.028 * squish; sy = 1 - 0.022 * squish;
-                break;
-            case "nap":
-                var breath = Math.Sin(seconds * 1.45);
-                sx = 1 + 0.008 * breath; sy = 1 + 0.025 * breath; ty = 4;
-                break;
-            default:
-                var idle = Math.Sin(seconds * 2.3);
-                sx = 1 + 0.006 * idle; sy = 1 - 0.009 * idle; ty = 1.8 * idle;
-                break;
-        }
-        _catArt.SetPose(sx, sy, tx, ty, rot);
+        _catArt.SetEyesClosed(_mode=="nap" || (CardDesign.Motion && closed));
+        _catArt.SetBehaviour(_mode);
+        if (!CardDesign.Motion && _fxActive) { _fxActive=false; _fxPanel.Opacity=0; }
 
         if (_fxActive)
         {

@@ -3,7 +3,7 @@
   "assembly": "plugin/Tubatools.MoreCard.dll",
   "entryType": "MoreCard.MoreCardPlugin",
   "name": "更多卡片",
-  "description": "三张桌面小组件：铺满卡片的图片/GIF、循环播放的视频，以及一只点开就能照顾的马赛克小猫。",
+  "description": "图吧工具箱 CE 的十二张原生卡片：图片、视频、拼豆小猫、木鱼、天气、音乐、倒计日、倒计时、待办、番茄专注、今日日历和每日习惯。",
   "author": "luolan",
   "website": "https://github.com/luolangaga/tubatools",
   "icon": "assets/icon.svg",

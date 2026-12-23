@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <!-- Core contains no WinUI or SDK reference, so the same pure files can be tested with plain xUnit. -->
+    <EmbeddedResource Include="..\..\src\MoreCard\Core\Weather\Data\city-search.tsv.gz" LogicalName="MoreCard.GeoNamesSearch" />
     <Compile Include="..\..\src\MoreCard\Core\**\*.cs" Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
